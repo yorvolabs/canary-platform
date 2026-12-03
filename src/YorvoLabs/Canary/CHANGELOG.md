@@ -6,6 +6,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-04
+
 ### Added
 
 - **Several tokens per scope, for rotation without downtime.** Each `CANARY_TOKEN_*` setting accepts a comma-separated list; every token in it is accepted. `ScopedToken::listFromEnv()` parses such a value; `Options::getTokens($scope)` and `Options::getAllTokens()` return them. `getToken()` returns the first token of a scope.

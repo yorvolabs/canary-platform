@@ -6,6 +6,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-04
+
 ### Added
 
 - **Several tokens per scope** (from `yorvolabs/canary`): the token fields in the admin and the `CANARY_TOKEN_*` variables accept a comma-separated list, so a token can be rotated without downtime. The audit log shows which token a request used (`token_fingerprint`); `canary:token:generate` prints the fingerprint of the new token. `GET /api/_action/canary/info` reports the number of tokens per scope (`count`). See "Token rotation" in `docs/authentication.md`.
@@ -21,6 +23,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `GET /diag/queue` has a new `transports` section with the count per transport for any transport. `queues` and `failed` still read the `messenger_messages` table, so they only cover the Doctrine transport.
+- Requires `yorvolabs/canary` `^1.4`.
 - `Repository\MessengerQueueRepository` is replaced by `Queue\MessengerQueueStats`.
 
 ### Documentation
