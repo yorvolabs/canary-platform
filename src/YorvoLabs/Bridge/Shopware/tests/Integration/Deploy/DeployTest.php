@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Integration\Deploy;
 
+use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelTestBehaviour;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,8 +22,9 @@ use Symfony\Component\HttpKernel\HttpKernelInterface;
  * Requires a running Shopware instance (KernelTestBehaviour) and
  * CANARY_TOKEN_DEPLOY configured in phpunit.integration.xml.
  *
- * tearDown() restores maintenance mode to disabled after each test
- * so the Shopware storefront is not left in maintenance state.
+ * Maintenance is Shopware's per-sales-channel flag (sales_channel.maintenance).
+ * tearDown() disables maintenance after each test so the storefront is not
+ * left in maintenance state.
  */
 final class DeployTest extends TestCase
 {
@@ -118,6 +120,39 @@ final class DeployTest extends TestCase
         self::assertSame('Test deploy', $body['data']['reason']);
     }
 
+    public function testEnableAndDisableSwitchTheSalesChannelMaintenanceFlag(): void
+    {
+        $activeIds = $this->activeSalesChannelIds();
+        self::assertNotEmpty($activeIds, 'The test shop has no active sales channel');
+        self::assertSame([], $this->idsInMaintenance(), 'Precondition: no active sales channel in maintenance');
+
+        $this->handle('PUT', '/canary/deploy/maintenance', $this->deployToken);
+        self::assertEqualsCanonicalizing($activeIds, $this->idsInMaintenance());
+
+        $this->handle('DELETE', '/canary/deploy/maintenance', $this->deployToken);
+        self::assertSame([], $this->idsInMaintenance());
+    }
+
+    public function testEnableForOneSalesChannelSetsItsIpAllowlist(): void
+    {
+        $id   = $this->activeSalesChannelIds()[0];
+        $body = (string) json_encode(['sales_channel_ids' => [$id], 'ip_allowlist' => ['203.0.113.7']]);
+
+        $request = Request::create('http://example.com/canary/deploy/maintenance', 'PUT', content: $body);
+        $request->headers->set('Authorization', 'Bearer ' . $this->deployToken);
+        $response = $this->getKernel()->handle($request, HttpKernelInterface::MAIN_REQUEST, false);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame([$id], $this->idsInMaintenance());
+
+        $column    = $this->allowlistColumn();
+        $allowlist = $this->connection()->fetchOne(
+            "SELECT {$column} FROM sales_channel WHERE id = UNHEX(?)",
+            [$id],
+        );
+        self::assertSame(['203.0.113.7'], json_decode((string) $allowlist, true));
+    }
+
     public function testDisableMaintenanceModeReturnsDisabledState(): void
     {
         // Enable first.
@@ -193,6 +228,36 @@ final class DeployTest extends TestCase
     // ------------------------------------------------------------------
     // Helper
     // ------------------------------------------------------------------
+
+    private function connection(): Connection
+    {
+        $connection = $this->getKernel()->getContainer()->get(Connection::class);
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection;
+    }
+
+    /** @return list<string> */
+    private function activeSalesChannelIds(): array
+    {
+        /** @var list<string> */
+        return $this->connection()->fetchFirstColumn('SELECT LOWER(HEX(id)) FROM sales_channel WHERE active = 1');
+    }
+
+    /** @return list<string> */
+    private function idsInMaintenance(): array
+    {
+        /** @var list<string> */
+        return $this->connection()->fetchFirstColumn('SELECT LOWER(HEX(id)) FROM sales_channel WHERE active = 1 AND maintenance = 1');
+    }
+
+    /** Shopware 6.7.13 added maintenance_ip_allowlist; before that, maintenance_ip_whitelist. */
+    private function allowlistColumn(): string
+    {
+        $exists = $this->connection()->fetchOne("SHOW COLUMNS FROM sales_channel LIKE 'maintenance_ip_allowlist'");
+
+        return $exists !== false ? 'maintenance_ip_allowlist' : 'maintenance_ip_whitelist';
+    }
 
     private function handle(string $method, string $path, string $token): \Symfony\Component\HttpFoundation\Response
     {

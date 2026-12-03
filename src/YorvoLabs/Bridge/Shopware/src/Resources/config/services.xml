@@ -158,9 +158,14 @@
              Deploy controllers
              =================================================================== -->
 
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance">
+            <argument type="service" id="sales_channel.repository"/>
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+        </service>
+
         <service id="YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy\PreDeployController">
             <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
-            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance"/>
             <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository"/>
             <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
             <argument type="service" id="YorvoLabs\Canary\Deploy\DeployHookRunner"/>
@@ -178,7 +183,7 @@
 
         <service id="YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy\MaintenanceController">
             <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
-            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance"/>
             <tag name="controller.service_arguments"/>
         </service>
 

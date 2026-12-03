@@ -169,27 +169,31 @@ set -euo pipefail
 
 BASE="$CANARY_BASE_URL/canary"
 AUTH="Authorization: Bearer $CANARY_DEPLOY_TOKEN"
+RUNNER_IP="${RUNNER_IP:?set RUNNER_IP to the CI runner's egress IP}"
 
 # 1. Check readiness
 pre=$(curl -sf -H "$AUTH" "$BASE/deploy/pre")
 [ "$(echo "$pre" | jq -r '.data.pass')" = "true" ] || { echo "Pre-deploy failed"; exit 1; }
 
-# 2. Enable maintenance mode
+# 2. Disable maintenance whenever the script exits, including when a later step
+#    fails. Set before enabling, so a PUT that times out is undone too; a DELETE
+#    with nothing to switch off changes nothing.
+trap 'curl -sf -X DELETE -H "$AUTH" "$BASE/deploy/maintenance" >/dev/null' EXIT
+
+# 3. Enable maintenance mode for every active sales channel. The CI runner's
+#    IP stays allowed, so smoke tests can still reach the storefront.
 curl -sf -X PUT -H "$AUTH" -H "Content-Type: application/json" \
-  -d '{"reason":"Scheduled release"}' \
+  -d "{\"reason\":\"Scheduled release\",\"ip_allowlist\":[\"$RUNNER_IP\"]}" \
   "$BASE/deploy/maintenance"
 
-# 3. Deploy
+# 4. Deploy
 # ... your deploy commands ...
 
-# 4. Post-deploy verification
+# 5. Post-deploy verification
 post=$(curl -sf -X POST -H "$AUTH" "$BASE/deploy/post")
 echo "$post" | jq .
 
-# 5. Disable maintenance (runs whether post-deploy passed or not)
-curl -sf -X DELETE -H "$AUTH" "$BASE/deploy/maintenance"
-
-# 6. Fail the pipeline if post-deploy had issues
+# 6. Fail the pipeline if post-deploy had issues (the trap still disables maintenance)
 [ "$(echo "$post" | jq -r '.data.pass')" = "true" ] || exit 1
 ```
 

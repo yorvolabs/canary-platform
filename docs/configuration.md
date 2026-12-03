@@ -119,9 +119,9 @@ CANARY_FEATURES=
 
 | Admin config key | Description |
 |---|---|
-| `defaultMaintenanceReason` | Default reason text shown when maintenance is enabled without an explicit reason |
+| `maintenanceReason` | **Default Maintenance Reason**: the reason recorded when `PUT /deploy/maintenance` has none in its body |
 
-Maintenance mode state is stored in Shopware's `system_config` table and persists across deploys.
+Maintenance mode is the `maintenance` flag of each Shopware sales channel (see [API Reference](api-reference.md#maintenance-mode)), so it persists across deploys. Which sales channels Canary switched on, their previous IP allowlists and the reason are kept in `system_config` under `YorvoLabsCanary.state.maintenance`.
 
 ---
 

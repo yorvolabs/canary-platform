@@ -4,6 +4,23 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Maintenance mode did not put the shop into maintenance.** `PUT /deploy/maintenance` wrote `core.basicInformation.maintenanceMode` to `system_config`, a key nothing in Shopware reads; the storefront kept serving customers. It now sets Shopware's own `maintenance` flag on each sales channel (default: every active sales channel), the same flag `bin/console sales-channel:maintenance:enable` sets. `DELETE` switches off only the sales channels Canary switched on; channels that were already in maintenance are left as they are. `DELETE` also removes the old `core.basicInformation.maintenanceMode` key.
+- The `maintenance_not_active` check of `GET /deploy/pre` read the same unused key, so it never saw real maintenance mode. It now fails when any active sales channel is in maintenance, or when the sales channels cannot be read.
+- Enabling or disabling maintenance overwrote the **Default Maintenance Reason** admin setting with the request's reason, and the default was never used. The setting is now only read, as the reason when the request gives none.
+
+### Added
+
+- `PUT /deploy/maintenance` accepts `sales_channel_ids` (switch on only these channels) and `ip_allowlist` (IPs or CIDR ranges that can still use the shop; the previous allowlist is restored on `DELETE`). An invalid body now answers `400` without changing anything.
+- The maintenance responses list each sales channel (`sales_channels`: `id`, `name`, `active`, `maintenance`, `managed`). `enabled` is `true` while any active sales channel is in maintenance. The `maintenance_not_active` detail lists the channels in maintenance (`sales_channel_ids`).
+
+### Documentation
+
+- `docs/api-reference.md` describes the new maintenance behaviour; the CI/CD maintenance-window example disables maintenance from an `EXIT` trap, so a failing step no longer leaves the shop in maintenance.
+
 ## [1.3.0] — 2026-11-18
 
 ### Changed

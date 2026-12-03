@@ -7,16 +7,25 @@ namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Controller\Deploy;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Symfony\Component\HttpFoundation\Request;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy\PreDeployController;
+use YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance;
 use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Maintenance\InMemorySalesChannelRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Maintenance\InMemorySystemConfigTrait;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 final class PreDeployControllerTest extends TestCase
 {
+    use InMemorySystemConfigTrait;
+
+    private const STOREFRONT = '0190a1b2c3d4e5f60718293a4b5c6d7e';
+
+    /** @var array<string, mixed> */
+    private array $config = [];
+
     private ResponseFactory $responseFactory;
 
     protected function setUp(): void
@@ -29,8 +38,9 @@ final class PreDeployControllerTest extends TestCase
         int $queueDepth = 0,
         int $failedCount = 0,
     ): PreDeployController {
-        $systemConfig = $this->createStub(SystemConfigService::class);
-        $systemConfig->method('get')->willReturn($maintenanceEnabled);
+        $salesChannels = new InMemorySalesChannelRepository();
+        $salesChannels->add(self::STOREFRONT, 'Storefront', maintenance: $maintenanceEnabled);
+        $maintenance = new SalesChannelMaintenance($salesChannels, $this->inMemorySystemConfig($this->config));
 
         $connection = $this->createStub(Connection::class);
         $connection->method('fetchOne')->willReturnOnConsecutiveCalls($queueDepth, $failedCount);
@@ -38,7 +48,7 @@ final class PreDeployControllerTest extends TestCase
 
         $options = Options::fromArray([]);
 
-        return new PreDeployController($this->responseFactory, $systemConfig, $queueRepository, $options, new DeployHookRunner());
+        return new PreDeployController($this->responseFactory, $maintenance, $queueRepository, $options, new DeployHookRunner());
     }
 
     #[Test]
@@ -64,6 +74,31 @@ final class PreDeployControllerTest extends TestCase
         $check = $this->findCheck($body['data']['checks'], 'maintenance_not_active');
         self::assertFalse($check['pass']);
         self::assertTrue($check['detail']['maintenance_enabled']);
+        self::assertSame([self::STOREFRONT], $check['detail']['sales_channel_ids']);
+    }
+
+    #[Test]
+    public function it_fails_when_the_maintenance_state_cannot_be_read(): void
+    {
+        $maintenance = $this->createStub(SalesChannelMaintenance::class);
+        $maintenance->method('activeChannelsInMaintenance')->willThrowException(new \RuntimeException('DB down'));
+
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchOne')->willReturn(0);
+
+        $controller = new PreDeployController(
+            $this->responseFactory,
+            $maintenance,
+            new MessengerQueueRepository($connection),
+            Options::fromArray([]),
+            new DeployHookRunner(),
+        );
+
+        $body  = json_decode((string) $controller(Request::create('/canary/deploy/pre', 'GET'))->getContent(), true);
+        $check = $this->findCheck($body['data']['checks'], 'maintenance_not_active');
+        self::assertFalse($body['data']['pass']);
+        self::assertFalse($check['pass']);
+        self::assertStringContainsString('DB down', $check['detail']['error']);
     }
 
     #[Test]

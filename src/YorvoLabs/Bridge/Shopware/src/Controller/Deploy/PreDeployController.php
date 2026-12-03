@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy;
 
-use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
+use YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance;
 use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
 use YorvoLabs\Canary\Configuration\DeployThreshold;
 use YorvoLabs\Canary\Configuration\Options;
@@ -23,7 +23,7 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  * can decide whether it is safe to start a deployment.
  *
  * Checks (all non-fatal — the overall verdict is the AND of all):
- *   1. maintenance_not_active — deployment should not start if maintenance is already on
+ *   1. maintenance_not_active — no active sales channel is in maintenance (fails if that cannot be read)
  *   2. queue_depth            — pending messages ≤ CANARY_DEPLOY_QUEUE_THRESHOLD (default 100)
  *   3. failed_messages        — dead-letter count ≤ CANARY_DEPLOY_FAILED_THRESHOLD (default 0)
  *
@@ -42,7 +42,7 @@ final class PreDeployController
 {
     public function __construct(
         private readonly ResponseFactory $responseFactory,
-        private readonly SystemConfigService $systemConfig,
+        private readonly SalesChannelMaintenance $maintenance,
         private readonly MessengerQueueRepository $queueRepository,
         private readonly Options $options,
         private readonly DeployHookRunner $hookRunner,
@@ -74,12 +74,20 @@ final class PreDeployController
     /** @return array{name: string, pass: bool, detail: array<string, mixed>} */
     private function checkMaintenanceNotActive(): array
     {
-        $enabled = (bool) $this->systemConfig->get('core.basicInformation.maintenanceMode');
+        try {
+            $ids = $this->maintenance->activeChannelsInMaintenance();
+        } catch (\Throwable $e) {
+            return [
+                'name'   => 'maintenance_not_active',
+                'pass'   => false,
+                'detail' => ['error' => 'Cannot read sales channel maintenance state: ' . $e->getMessage()],
+            ];
+        }
 
         return [
             'name'   => 'maintenance_not_active',
-            'pass'   => !$enabled,
-            'detail' => ['maintenance_enabled' => $enabled],
+            'pass'   => $ids === [],
+            'detail' => ['maintenance_enabled' => $ids !== [], 'sales_channel_ids' => $ids],
         ];
     }
 

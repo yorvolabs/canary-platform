@@ -301,7 +301,7 @@ Runs pre-deploy readiness checks. Use this in your CI pipeline **before** deploy
   "data": {
     "pass": true,
     "checks": [
-      { "name": "maintenance_not_active", "pass": true, "detail": { "enabled": false } },
+      { "name": "maintenance_not_active", "pass": true, "detail": { "maintenance_enabled": false, "sales_channel_ids": [] } },
       { "name": "queue_depth",            "pass": true, "detail": { "depth": 3, "threshold": 100 } },
       { "name": "failed_messages",        "pass": true, "detail": { "count": 0, "threshold": 0 } }
     ]
@@ -309,6 +309,8 @@ Runs pre-deploy readiness checks. Use this in your CI pipeline **before** deploy
   "meta": { "request_id": "...", "duration_ms": 8 }
 }
 ```
+
+`maintenance_not_active` fails when any active sales channel is in maintenance, whoever switched it on, or when the sales channels cannot be read. `sales_channel_ids` lists the channels in maintenance.
 
 If any registered pre-deploy hook fails, its result appears in `checks` with `"pass": false` and the top-level `"pass"` becomes `false`.
 
@@ -337,57 +339,71 @@ Runs post-deploy steps. Use this in your CI pipeline **after** deploying. Execut
 
 ---
 
-### `GET /canary/deploy/maintenance`
+### Maintenance mode
 
-Returns the current maintenance mode state.
+Maintenance mode is Shopware's own: the `maintenance` flag and IP allowlist of each sales channel, the same fields that `bin/console sales-channel:maintenance:enable` and the admin set. A sales channel in maintenance answers storefront and Store API requests with Shopware's maintenance page (`503`), except for requests from its IP allowlist.
 
-**Response 200:**
+Canary remembers which sales channels it switched on, and their previous IP allowlist. `DELETE` switches off only those channels and restores their allowlists. A sales channel that was already in maintenance before `PUT` (switched on in the admin or the CLI) is left as it is by both `PUT` and `DELETE`.
+
+All three methods return the same state:
 
 ```json
 {
   "ok": true,
-  "data": { "enabled": false, "reason": null },
-  "meta": { "request_id": "...", "duration_ms": 2 }
+  "data": {
+    "enabled": true,
+    "reason": "Scheduled database migration",
+    "sales_channels": [
+      { "id": "0190a1b2c3d4e5f60718293a4b5c6d7e", "name": "Storefront", "active": true,  "maintenance": true,  "managed": true },
+      { "id": "0190a1b2c3d4e5f60718293a4b5c6d7f", "name": "Headless",   "active": true,  "maintenance": true,  "managed": true },
+      { "id": "0190a1b2c3d4e5f60718293a4b5c6d80", "name": "Parked",     "active": false, "maintenance": false, "managed": false }
+    ]
+  },
+  "meta": { "request_id": "...", "duration_ms": 5 }
 }
 ```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | At least one **active** sales channel is in maintenance, whoever switched it on |
+| `reason` | The reason given to `PUT` (or the default reason setting); `null` when Canary has no sales channel in maintenance. Shopware does not show it to customers |
+| `sales_channels[].managed` | Canary switched this sales channel on and will switch it off on `DELETE` |
+
+---
+
+### `GET /canary/deploy/maintenance`
+
+Returns the current maintenance state.
 
 ---
 
 ### `PUT /canary/deploy/maintenance`
 
-Enables maintenance mode.
+Switches maintenance on. Calling it again adds sales channels or changes the allowlist; the allowlist restored on `DELETE` stays the one from before the first call.
 
-**Request body** (optional JSON):
-
-```json
-{ "reason": "Scheduled database migration" }
-```
-
-**Response 200:**
+**Request body** (optional JSON object, every field optional):
 
 ```json
 {
-  "ok": true,
-  "data": { "enabled": true, "reason": "Scheduled database migration" },
-  "meta": { "request_id": "...", "duration_ms": 5 }
+  "reason": "Scheduled database migration",
+  "sales_channel_ids": ["0190a1b2c3d4e5f60718293a4b5c6d7e"],
+  "ip_allowlist": ["203.0.113.0/24", "2001:db8::1"]
 }
 ```
+
+| Field | Default | Description |
+|---|---|---|
+| `reason` | the **Default Maintenance Reason** setting | Free text, kept with the state |
+| `sales_channel_ids` | every active sales channel | Sales channels to switch on |
+| `ip_allowlist` | each channel's allowlist is left as it is | IP addresses or CIDR ranges that can still use the shop, e.g. your office or the CI runner for smoke tests. Replaces the allowlist of the channels Canary switches on |
+
+**Response 400** if the body is not a JSON object, a field has the wrong type, an IP or CIDR is invalid, or a sales channel ID does not exist. Nothing is changed.
 
 ---
 
 ### `DELETE /canary/deploy/maintenance`
 
-Disables maintenance mode.
-
-**Response 200:**
-
-```json
-{
-  "ok": true,
-  "data": { "enabled": false, "reason": null },
-  "meta": { "request_id": "...", "duration_ms": 4 }
-}
-```
+Switches maintenance off for the sales channels Canary switched on, and restores their IP allowlists. `enabled` in the response stays `true` while a sales channel that Canary did not switch on is still in maintenance; switch that one off in the admin or with `bin/console sales-channel:maintenance:disable`.
 
 ---
 
