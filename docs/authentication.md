@@ -31,6 +31,7 @@ There is no fallback to query parameters or cookies. This is intentional — it 
 - Minimum length: **64 characters**. The check measures length only; generate tokens as 32 random bytes, hex-encoded (commands below), so that they are also random
 - Comparison uses `hash_equals()` over SHA-256 digests and checks every configured token, designed to avoid timing differences (not measured)
 - Tokens are stored as plain strings in env vars or Shopware's `system_config` table
+- A setting can hold several tokens, comma-separated (for rotation); every one of them is accepted for its scope
 
 Generate tokens with:
 
@@ -121,15 +122,19 @@ Requests are written to the `canary_audit` Monolog channel; see [Audit coverage]
 - Response status code (for passed requests, the status the controller returned)
 - Duration in milliseconds
 - Failure reason (if applicable)
+- Token fingerprint (`token_fingerprint`): the first 12 hex characters of the SHA-256 hash of the token that authenticated the request (`null` for rejected requests). It identifies the token without revealing it; `bin/console canary:token:generate` prints it for a new token
 
 Sensitive values (tokens, passwords) are never written to the audit log.
 
 ## Token rotation
 
-To rotate a token:
-1. Generate a new token: `bin/console canary:token:generate <scope>`
-2. Deploy the new token value in your secret manager / env vars
-3. Remove or override the old token
-4. Run `bin/console cache:clear`
+A token setting accepts several tokens, comma-separated, so you can rotate without downtime:
 
-There is no built-in grace period for old tokens — the old token is invalid immediately after the new one is deployed.
+1. Generate a new token: `bin/console canary:token:generate <scope>`. Note the fingerprint it prints.
+2. Add it in front of the old one, e.g. `CANARY_TOKEN_DEPLOY=<new>,<old>` (or the same in the admin field), and deploy. Both tokens work now.
+3. Switch every client (CI secrets, monitoring) to the new token.
+4. Watch the audit log: once no request shows the old token's `token_fingerprint` any more, remove the old token from the setting and deploy again.
+
+To find the fingerprint of a token already in use: `php -r 'echo substr(hash("sha256", $argv[1]), 0, 12), PHP_EOL;' <token>`.
+
+If a token leaked, skip the overlap: replace it, so the old token stops working with the next deploy.

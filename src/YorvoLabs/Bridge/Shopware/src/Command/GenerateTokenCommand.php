@@ -11,6 +11,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use YorvoLabs\Canary\Auth\ScopedToken;
 use YorvoLabs\Canary\Auth\TokenScope;
 
 /**
@@ -78,6 +79,11 @@ final class GenerateTokenCommand extends Command
         $io->comment('Add the following line to your .env file or secret manager:');
         $io->writeln(sprintf('<info>%s=%s</info>', $scope->envVar(), $token));
         $io->newLine();
+        $io->comment(sprintf(
+            'To rotate without downtime, set it next to the old token (comma-separated); remove the old one once every client uses the new one. '
+            . 'Audit log entries of requests with this token show token_fingerprint "%s".',
+            ScopedToken::fromEnv($scope, $token)->fingerprint(),
+        ));
         $io->note('This token will not be shown again. Save it now.');
 
         return Command::SUCCESS;

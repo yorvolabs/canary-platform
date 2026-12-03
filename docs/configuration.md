@@ -25,6 +25,8 @@ bin/console canary:token:generate <scope>
 php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
 ```
 
+Each setting can hold several tokens, separated by commas; all of them are accepted. Use this to rotate a token without downtime (see [Token rotation](authentication.md#token-rotation)). Tokens must not contain commas, which generated tokens never do.
+
 Only the scopes you need have to be configured. Calling an endpoint whose token is not set returns `503 Service Unavailable`.
 
 ---

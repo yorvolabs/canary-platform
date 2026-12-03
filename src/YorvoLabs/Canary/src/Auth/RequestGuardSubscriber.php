@@ -69,7 +69,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
      * Requests that passed every layer and still need their audit record,
      * written once the real response status is known.
      *
-     * @var \WeakMap<Request, array{ip: string, scope: TokenScope, startedAt: float}>
+     * @var \WeakMap<Request, array{ip: string, scope: TokenScope, token: string|null, startedAt: float}>
      */
     private \WeakMap $pendingAudits;
 
@@ -202,7 +202,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         $request->attributes->set('_canary_request_id', $requestId);
 
         // The audit record is written in onKernelResponse(), with the real status.
-        $this->pendingAudits[$request] = ['ip' => $ip, 'scope' => $authResult->scope, 'startedAt' => $startedAt];
+        $this->pendingAudits[$request] = ['ip' => $ip, 'scope' => $authResult->scope, 'token' => $authResult->tokenFingerprint, 'startedAt' => $startedAt];
     }
 
     /**
@@ -232,6 +232,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             $event->getResponse()->getStatusCode(),
             $pending['startedAt'],
             null,
+            $pending['token'],
         );
     }
 
@@ -265,6 +266,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         int $statusCode,
         float $startedAt,
         AuthFailureReason|null $failureReason,
+        string|null $tokenFingerprint = null,
     ): void {
         $this->auditLogger->log(new AuditRecord(
             timestamp: new \DateTimeImmutable(),
@@ -275,6 +277,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             statusCode: $statusCode,
             durationMs: (int) round((microtime(true) - $startedAt) * 1000),
             failureReason: $failureReason,
+            tokenFingerprint: $tokenFingerprint,
         ));
     }
 }

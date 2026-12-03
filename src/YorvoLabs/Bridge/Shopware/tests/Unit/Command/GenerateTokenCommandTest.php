@@ -101,4 +101,15 @@ final class GenerateTokenCommandTest extends TestCase
 
         self::assertNotSame($m1[1] ?? 'a', $m2[1] ?? 'b');
     }
+
+    public function testPrintsTheFingerprintOfTheGeneratedToken(): void
+    {
+        $this->tester->execute(['scope' => 'deploy']);
+        $display = $this->tester->getDisplay();
+
+        preg_match('/CANARY_TOKEN_DEPLOY=([a-f0-9]+)/', $display, $matches);
+        $fingerprint = \YorvoLabs\Canary\Auth\ScopedToken::fromEnv(TokenScope::DEPLOY, $matches[1] ?? '')->fingerprint();
+
+        self::assertStringContainsString($fingerprint, (string) preg_replace('/\s+/', ' ', $display));
+    }
 }

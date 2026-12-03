@@ -52,6 +52,27 @@ final class ScopedToken
     }
 
     /**
+     * Parses a token setting that may hold several tokens, separated by commas
+     * (e.g. the new and the old token during a rotation). Whitespace around
+     * each token and empty entries are ignored.
+     *
+     * @throws RuntimeException if a token is too short
+     * @return list<self> empty when the value holds no token
+     */
+    public static function listFromEnv(TokenScope $scope, string $rawValue): array
+    {
+        $tokens = [];
+        foreach (explode(',', $rawValue) as $part) {
+            $part = trim($part);
+            if ($part !== '') {
+                $tokens[] = self::fromEnv($scope, $part);
+            }
+        }
+
+        return $tokens;
+    }
+
+    /**
      * Constant-time comparison — never use === for token comparison.
      *
      * Compares SHA-256 digests rather than the raw strings: hash_equals() returns
@@ -61,6 +82,16 @@ final class ScopedToken
     public function matches(string $candidate): bool
     {
         return hash_equals($this->digest, hash('sha256', $candidate, true));
+    }
+
+    /**
+     * Identifies the token in the audit log without revealing it: the first
+     * 12 hex characters of its SHA-256 hash. Lets operators see which token a
+     * request used, e.g. whether the old one is still in use during rotation.
+     */
+    public function fingerprint(): string
+    {
+        return substr(bin2hex($this->digest), 0, 12);
     }
 
     /**

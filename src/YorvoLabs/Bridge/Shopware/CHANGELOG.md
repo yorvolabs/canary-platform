@@ -8,6 +8,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Several tokens per scope** (from `yorvolabs/canary`): the token fields in the admin and the `CANARY_TOKEN_*` variables accept a comma-separated list, so a token can be rotated without downtime. The audit log shows which token a request used (`token_fingerprint`); `canary:token:generate` prints the fingerprint of the new token. `GET /api/_action/canary/info` reports the number of tokens per scope (`count`). See "Token rotation" in `docs/authentication.md`.
 - `bin/console canary:health:ready` runs the readiness checks (the same as `GET /health/ready`) in-process and exits with `1` when one fails; `--json` prints the result. Made for Kubernetes `exec` readiness probes and Docker `HEALTHCHECK`, which need no token, HTTPS or IP allowlist this way.
 - With `yorvolabs/canary`'s new `CANARY_PUBLIC_LIVENESS=true`, `GET /health/live` answers without a token, so Kubernetes `httpGet` liveness probes and load balancer health checks can call it.
 

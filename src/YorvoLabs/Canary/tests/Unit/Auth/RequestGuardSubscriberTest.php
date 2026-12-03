@@ -218,6 +218,11 @@ final class RequestGuardSubscriberTest extends TestCase
         self::assertSame(204, $this->auditRecords[1]->statusCode);
         self::assertSame(TokenScope::MONITORING, $this->auditRecords[1]->scope);
         self::assertNull($this->auditRecords[1]->failureReason);
+        self::assertSame(
+            ScopedToken::fromEnv(TokenScope::MONITORING, self::MONITORING_TOKEN)->fingerprint(),
+            $this->auditRecords[1]->tokenFingerprint,
+        );
+        self::assertNull($this->auditRecords[0]->tokenFingerprint);
     }
 
     #[Test]

@@ -24,6 +24,8 @@ final class AuditRecord
         public readonly int $statusCode,
         public readonly int $durationMs,
         public readonly AuthFailureReason|null $failureReason,
+        /** ScopedToken::fingerprint() of the token that authenticated the request; null for rejections. */
+        public readonly string|null $tokenFingerprint = null,
     ) {}
 
     public function isFailure(): bool
@@ -46,6 +48,7 @@ final class AuditRecord
             'status_code' => $this->statusCode,
             'duration_ms' => $this->durationMs,
             'failure_reason' => $this->failureReason?->value,
+            'token_fingerprint' => $this->tokenFingerprint,
         ];
     }
 }

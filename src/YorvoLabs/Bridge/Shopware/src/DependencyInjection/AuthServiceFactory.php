@@ -16,7 +16,7 @@ final class AuthServiceFactory
 {
     public static function createTokenAuthenticator(Options $config): TokenAuthenticator
     {
-        return new TokenAuthenticator($config->getTokenMap());
+        return new TokenAuthenticator($config->getAllTokens());
     }
 
     public static function createIpAllowlistChecker(Options $config): IpAllowlistChecker

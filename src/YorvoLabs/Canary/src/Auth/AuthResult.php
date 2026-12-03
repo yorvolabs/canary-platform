@@ -17,11 +17,13 @@ final class AuthResult
         public readonly bool $passed,
         public readonly AuthFailureReason|null $reason,
         public readonly TokenScope|null $scope,
+        /** ScopedToken::fingerprint() of the token that passed. */
+        public readonly string|null $tokenFingerprint = null,
     ) {}
 
-    public static function pass(TokenScope $scope): self
+    public static function pass(TokenScope $scope, string|null $tokenFingerprint = null): self
     {
-        return new self(true, null, $scope);
+        return new self(true, null, $scope, $tokenFingerprint);
     }
 
     public static function fail(AuthFailureReason $reason): self

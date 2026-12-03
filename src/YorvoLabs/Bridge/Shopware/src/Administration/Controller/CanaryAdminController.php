@@ -190,6 +190,7 @@ final class CanaryAdminController
             $tokenStatus[$scope->value] = [
                 'label'      => $scope->label(),
                 'configured' => $this->options->getToken($scope) !== null,
+                'count'      => count($this->options->getTokens($scope)),
             ];
         }
 

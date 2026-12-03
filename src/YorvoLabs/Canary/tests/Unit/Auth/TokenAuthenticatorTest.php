@@ -190,4 +190,43 @@ final class TokenAuthenticatorTest extends TestCase
         self::assertFalse($token->matches(''));
         self::assertFalse($token->matches(strtoupper(self::MONITORING_TOKEN)));
     }
+
+    #[Test]
+    public function every_token_of_a_scope_is_accepted(): void
+    {
+        $old           = str_repeat('o', 64);
+        $new           = str_repeat('n', 64);
+        $authenticator = new TokenAuthenticator(ScopedToken::listFromEnv(TokenScope::MONITORING, "{$new},{$old}"));
+
+        foreach ([$new, $old] as $token) {
+            $result = $authenticator->authenticate($this->requestWith($token), TokenScope::MONITORING);
+            self::assertTrue($result->passed);
+            self::assertSame(ScopedToken::fromEnv(TokenScope::MONITORING, $token)->fingerprint(), $result->tokenFingerprint);
+        }
+
+        $result = $authenticator->authenticate($this->requestWith(str_repeat('x', 64)), TokenScope::MONITORING);
+        self::assertSame(AuthFailureReason::TOKEN_INVALID, $result->reason);
+    }
+
+    #[Test]
+    public function a_second_token_of_another_scope_is_still_insufficient(): void
+    {
+        $tokens = [
+            ...ScopedToken::listFromEnv(TokenScope::CACHE, str_repeat('a', 64) . ',' . str_repeat('b', 64)),
+            ScopedToken::fromEnv(TokenScope::MONITORING, self::MONITORING_TOKEN),
+        ];
+
+        $result = (new TokenAuthenticator($tokens))->authenticate($this->requestWith(str_repeat('b', 64)), TokenScope::MONITORING);
+
+        self::assertSame(AuthFailureReason::SCOPE_INSUFFICIENT, $result->reason);
+    }
+
+    #[Test]
+    public function a_list_without_admin_or_scope_token_is_not_configured(): void
+    {
+        $this->expectException(TokenNotConfiguredException::class);
+
+        (new TokenAuthenticator([ScopedToken::fromEnv(TokenScope::CACHE, self::CACHE_TOKEN)]))
+            ->authenticate($this->requestWith(self::CACHE_TOKEN), TokenScope::DEPLOY);
+    }
 }

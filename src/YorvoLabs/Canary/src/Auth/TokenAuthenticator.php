@@ -26,14 +26,23 @@ use YorvoLabs\Canary\Exception\TokenNotConfiguredException;
  * Each comparison is constant-time (see ScopedToken::matches()).
  *
  * Tokens are injected as ScopedToken instances (built from env vars
- * by the DI container). A null entry means that scope is not configured.
+ * by the DI container). A scope can have several tokens (rotation); a scope
+ * without any is not configured.
  */
 final class TokenAuthenticator
 {
-    /** @param array<string, ScopedToken> $tokens Keyed by TokenScope::value; absent key = scope not configured. */
-    public function __construct(
-        private readonly array $tokens,
-    ) {}
+    /** @var list<ScopedToken> */
+    private readonly array $tokens;
+
+    /**
+     * @param array<array-key, ScopedToken> $tokens Every configured token; a scope can have several
+     *                                              (Options::getAllTokens()). Keys are ignored, so the
+     *                                              older map keyed by TokenScope::value still works.
+     */
+    public function __construct(array $tokens)
+    {
+        $this->tokens = array_values($tokens);
+    }
 
     /**
      * Authenticate a request against a required scope.
@@ -49,28 +58,33 @@ final class TokenAuthenticator
             return AuthResult::fail(AuthFailureReason::TOKEN_MISSING);
         }
 
-        $adminToken = $this->tokens[TokenScope::ADMIN->value] ?? null;
-        $scopeToken = $this->tokens[$requiredScope->value] ?? null;
+        $configured = false;
+        foreach ($this->tokens as $scopedToken) {
+            if ($scopedToken->scope->satisfies($requiredScope)) {
+                $configured = true;
+                break;
+            }
+        }
 
-        if ($adminToken === null && $scopeToken === null) {
+        if (!$configured) {
             throw new TokenNotConfiguredException($requiredScope);
         }
 
         // Compare against every configured token; never return early. Track the
         // first satisfying scope and whether anything matched at all (to tell
         // TOKEN_INVALID from SCOPE_INSUFFICIENT), and decide after the loop.
-        $passedScope = null;
+        $passed = null;
         $validTokenFound = false;
         foreach ($this->tokens as $scopedToken) {
             $matches = $scopedToken->matches($raw);
             $validTokenFound = $validTokenFound || $matches;
-            if ($matches && $passedScope === null && $scopedToken->scope->satisfies($requiredScope)) {
-                $passedScope = $scopedToken->scope;
+            if ($matches && $passed === null && $scopedToken->scope->satisfies($requiredScope)) {
+                $passed = $scopedToken;
             }
         }
 
-        if ($passedScope !== null) {
-            return AuthResult::pass($passedScope);
+        if ($passed !== null) {
+            return AuthResult::pass($passed->scope, $passed->fingerprint());
         }
 
         return $validTokenFound

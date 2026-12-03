@@ -8,7 +8,17 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Several tokens per scope, for rotation without downtime.** Each `CANARY_TOKEN_*` setting accepts a comma-separated list; every token in it is accepted. `ScopedToken::listFromEnv()` parses such a value; `Options::getTokens($scope)` and `Options::getAllTokens()` return them. `getToken()` returns the first token of a scope.
+- Audit records carry `token_fingerprint`, the first 12 hex characters of the SHA-256 hash of the token that authenticated the request (`ScopedToken::fingerprint()`, `AuthResult::$tokenFingerprint`, `AuditRecord::$tokenFingerprint`; `null` for rejections), so you can see when an old token is no longer used.
 - `CANARY_PUBLIC_LIVENESS` (env only, default `false`). When `true`, `GET`/`HEAD {prefix}/health/live` skips the HTTPS requirement, the IP allowlist and token authentication, so that Kubernetes `httpGet` probes and load balancer health checks can call it. It is still rate limited; successful calls are not audited. `Options::isLivenessPublic()` returns the setting. Every other endpoint is unchanged. See "Probes" in `docs/configuration.md`.
+
+### Changed
+
+- `TokenAuthenticator` takes a list of tokens (`Options::getAllTokens()`); the keys of the array are ignored, so the old map keyed by scope still works.
+
+### Deprecated
+
+- `Options::getTokenMap()`: it returns only the first token of each scope. Use `getAllTokens()` or `getTokens()`.
 
 ## [1.3.1] — 2026-12-03
 

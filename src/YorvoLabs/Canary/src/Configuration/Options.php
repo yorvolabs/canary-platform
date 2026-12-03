@@ -25,7 +25,7 @@ use YorvoLabs\Canary\Exception\RuntimeException;
 final class Options
 {
     /**
-     * @param array<string, ScopedToken> $tokens           Only configured scopes; absent = not set.
+     * @param array<string, non-empty-list<ScopedToken>> $tokens Only configured scopes; absent = not set.
      * @param list<string>               $allowedCidrs
      * @param list<string>               $enabledFeatures
      * @param array<string, int>         $rateLimits        Keyed by rate-limit group name.
@@ -59,10 +59,14 @@ final class Options
                 continue;
             }
 
+            // Several tokens, comma-separated, allow rotation without downtime.
             // Fail loudly — a token that is present but too short is a
             // misconfiguration, not a missing value. Silently ignoring it
             // would leave an endpoint unprotected without any indication.
-            $tokens[$scope->value] = ScopedToken::fromEnv($scope, (string) $raw);
+            $scopeTokens = ScopedToken::listFromEnv($scope, (string) $raw);
+            if ($scopeTokens !== []) {
+                $tokens[$scope->value] = $scopeTokens;
+            }
         }
 
         return new self(
@@ -156,15 +160,44 @@ final class Options
         return $this->allowedCidrs;
     }
 
+    /**
+     * The first configured token of the scope, or null when none is.
+     * A scope can have several tokens; see getTokens().
+     */
     public function getToken(TokenScope $scope): ScopedToken|null
     {
-        return $this->tokens[$scope->value] ?? null;
+        return $this->tokens[$scope->value][0] ?? null;
     }
 
-    /** @return array<string, ScopedToken> */
+    /**
+     * Every configured token of the scope (several during a rotation).
+     *
+     * @return list<ScopedToken>
+     */
+    public function getTokens(TokenScope $scope): array
+    {
+        return $this->tokens[$scope->value] ?? [];
+    }
+
+    /**
+     * Every configured token of every scope, for TokenAuthenticator.
+     *
+     * @return list<ScopedToken>
+     */
+    public function getAllTokens(): array
+    {
+        return array_merge(...array_values($this->tokens));
+    }
+
+    /**
+     * @deprecated since 1.4, use getAllTokens() or getTokens(): this map holds
+     *             only the first token of each scope.
+     *
+     * @return array<string, ScopedToken>
+     */
     public function getTokenMap(): array
     {
-        return $this->tokens;
+        return array_map(static fn(array $tokens): ScopedToken => $tokens[0], $this->tokens);
     }
 
     public function getRateLimit(RateLimitGroup $group): int

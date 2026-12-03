@@ -11,35 +11,35 @@
             <name>tokenMonitoring</name>
             <label>Monitoring Token</label>
             <label lang="de-DE">Monitoring-Token</label>
-            <helpText>Bearer token for /health/* endpoints (CANARY_TOKEN_MONITORING). Leave blank to use the environment variable.</helpText>
+            <helpText>Bearer token for /health/* endpoints (CANARY_TOKEN_MONITORING). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
         </input-field>
 
         <input-field type="password">
             <name>tokenCache</name>
             <label>Cache Token</label>
             <label lang="de-DE">Cache-Token</label>
-            <helpText>Bearer token for /cache/* endpoints (CANARY_TOKEN_CACHE). Leave blank to use the environment variable.</helpText>
+            <helpText>Bearer token for /cache/* endpoints (CANARY_TOKEN_CACHE). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
         </input-field>
 
         <input-field type="password">
             <name>tokenDeploy</name>
             <label>Deploy Token</label>
             <label lang="de-DE">Deploy-Token</label>
-            <helpText>Bearer token for /deploy/* endpoints (CANARY_TOKEN_DEPLOY). Leave blank to use the environment variable.</helpText>
+            <helpText>Bearer token for /deploy/* endpoints (CANARY_TOKEN_DEPLOY). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
         </input-field>
 
         <input-field type="password">
             <name>tokenDiagnostics</name>
             <label>Diagnostics Token</label>
             <label lang="de-DE">Diagnose-Token</label>
-            <helpText>Bearer token for /diag/* endpoints (CANARY_TOKEN_DIAGNOSTICS). Leave blank to use the environment variable.</helpText>
+            <helpText>Bearer token for /diag/* endpoints (CANARY_TOKEN_DIAGNOSTICS). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
         </input-field>
 
         <input-field type="password">
             <name>tokenAdmin</name>
             <label>Admin Token</label>
             <label lang="de-DE">Admin-Token</label>
-            <helpText>Bearer token with access to all scopes (CANARY_TOKEN_ADMIN). Leave blank to use the environment variable.</helpText>
+            <helpText>Bearer token with access to all scopes (CANARY_TOKEN_ADMIN). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
         </input-field>
     </card>
 

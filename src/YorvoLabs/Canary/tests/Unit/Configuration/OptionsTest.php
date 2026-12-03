@@ -239,4 +239,42 @@ final class OptionsTest extends TestCase
             self::assertTrue(Options::fromArray(['CANARY_PUBLIC_LIVENESS' => $value])->isLivenessPublic(), var_export($value, true));
         }
     }
+
+    #[Test]
+    public function a_token_setting_can_hold_several_comma_separated_tokens(): void
+    {
+        $new    = str_repeat('n', 64);
+        $old    = str_repeat('o', 64);
+        $config = Options::fromArray(['CANARY_TOKEN_DEPLOY' => " {$new} , {$old} ,"]);
+
+        $tokens = $config->getTokens(TokenScope::DEPLOY);
+        self::assertCount(2, $tokens);
+        self::assertTrue($tokens[0]->matches($new));
+        self::assertTrue($tokens[1]->matches($old));
+        self::assertTrue($config->getToken(TokenScope::DEPLOY)?->matches($new));
+        self::assertCount(2, $config->getAllTokens());
+        self::assertSame([], $config->getTokens(TokenScope::CACHE));
+
+        // Deprecated map: first token per scope.
+        $map = $config->getTokenMap();
+        self::assertSame([TokenScope::DEPLOY->value], array_keys($map));
+        self::assertTrue($map[TokenScope::DEPLOY->value]->matches($new));
+    }
+
+    #[Test]
+    public function a_short_token_in_a_list_is_rejected(): void
+    {
+        $this->expectException(RuntimeException::class);
+
+        Options::fromArray(['CANARY_TOKEN_DEPLOY' => str_repeat('n', 64) . ',short']);
+    }
+
+    #[Test]
+    public function a_list_of_only_separators_is_not_configured(): void
+    {
+        $config = Options::fromArray(['CANARY_TOKEN_DEPLOY' => ' , ']);
+
+        self::assertNull($config->getToken(TokenScope::DEPLOY));
+        self::assertSame([], $config->getAllTokens());
+    }
 }
