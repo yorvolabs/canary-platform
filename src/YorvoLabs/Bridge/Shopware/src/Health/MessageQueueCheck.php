@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Bridge\Shopware\Health;
 
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
 use YorvoLabs\Canary\Configuration\DeployThreshold;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Contract\HealthCheckInterface;
@@ -14,7 +14,10 @@ use YorvoLabs\Canary\Util\Stopwatch;
 /**
  * Checks message queue reachability and depth against configured thresholds.
  *
- * Returns FAIL when the messenger_messages table is unreachable (transport down).
+ * Counts through Symfony Messenger (MessengerQueueStats), so any transport that
+ * can count works: Doctrine, Redis, AMQP.
+ *
+ * Returns FAIL when a transport cannot be read (transport down).
  * Returns WARN when queue depth or failed-message count exceeds the configured
  * threshold — the shop is degraded but still serving requests.
  * Returns PASS when both counts are within their thresholds.
@@ -26,7 +29,7 @@ use YorvoLabs\Canary\Util\Stopwatch;
 final class MessageQueueCheck implements HealthCheckInterface
 {
     public function __construct(
-        private readonly MessengerQueueRepository $queueRepository,
+        private readonly MessengerQueueStats $queueStats,
         private readonly Options $options,
     ) {}
 
@@ -40,8 +43,7 @@ final class MessageQueueCheck implements HealthCheckInterface
         $start = Stopwatch::start();
 
         try {
-            $depth  = $this->queueRepository->fetchPendingCount();
-            $failed = $this->queueRepository->fetchFailedCount();
+            $snapshot = $this->queueStats->collect();
         } catch (\Throwable $e) {
             return HealthCheckResult::fail(
                 $this->getName(),
@@ -50,10 +52,18 @@ final class MessageQueueCheck implements HealthCheckInterface
             );
         }
 
+        $depth           = $snapshot->pending;
+        $failed          = $snapshot->failed;
         $durationMs      = Stopwatch::elapsedMs($start);
         $queueThreshold  = $this->options->getDeployThreshold(DeployThreshold::QUEUE);
         $failedThreshold = $this->options->getDeployThreshold(DeployThreshold::FAILED);
-        $detail          = ['depth' => $depth, 'failed' => $failed, 'queue_threshold' => $queueThreshold, 'failed_threshold' => $failedThreshold];
+        $detail          = [
+            'depth'            => $depth,
+            'failed'           => $failed,
+            'queue_threshold'  => $queueThreshold,
+            'failed_threshold' => $failedThreshold,
+            'transports'       => $snapshot->transports,
+        ];
 
         if ($failed > $failedThreshold) {
             return HealthCheckResult::warn(

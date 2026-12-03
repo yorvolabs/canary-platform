@@ -8,14 +8,17 @@ use Doctrine\DBAL\Connection;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 /**
  * GET {prefix}/diag/queue
  *
- * Reports the depth and oldest-message age for each queue, the failed message
- * count and timestamp of the oldest failure, and a best-effort worker detection
- * result.
+ * Reports the message count of every Messenger transport (`transports`, any
+ * transport that can count), plus, for the Doctrine transport only, the depth
+ * and oldest-message age per queue and the failed message count and timestamp
+ * of the oldest failure from the messenger_messages table (`queues`, `failed`),
+ * and a best-effort worker detection result.
  *
  * Requires DIAGNOSTICS scope token.
  */
@@ -30,6 +33,7 @@ final class QueueController
     public function __construct(
         private readonly ResponseFactory $responseFactory,
         private readonly Connection $connection,
+        private readonly MessengerQueueStats|null $queueStats = null,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -37,10 +41,32 @@ final class QueueController
         $requestId = $request->attributes->getString('_canary_request_id') ?: null;
 
         return $this->responseFactory->ok([
+            'transports' => $this->buildTransportInfo(),
             'queues'  => $this->buildQueueInfo(),
             'failed'  => $this->buildFailedInfo(),
             'workers' => $this->detectWorkers(),
         ], $requestId);
+    }
+
+    /** @return array<string, mixed> */
+    private function buildTransportInfo(): array
+    {
+        if ($this->queueStats === null) {
+            return ['error' => 'Queue statistics are not available'];
+        }
+
+        try {
+            $snapshot = $this->queueStats->collect();
+        } catch (\Throwable $e) {
+            return ['error' => $e->getMessage()];
+        }
+
+        return [
+            'pending'           => $snapshot->pending,
+            'failed'            => $snapshot->failed,
+            'failure_transport' => $snapshot->failureTransport,
+            'counts'            => $snapshot->transports,
+        ];
     }
 
     /** @return list<array<string, mixed>> */

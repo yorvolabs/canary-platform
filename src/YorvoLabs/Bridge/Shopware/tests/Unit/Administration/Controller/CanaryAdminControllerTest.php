@@ -26,7 +26,7 @@ use YorvoLabs\Canary\Bridge\Shopware\Controller\Diagnostics\PluginsController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Diagnostics\QueueController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\MetricsController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\ReadinessController;
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Queue\FakeTransports;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Diagnostics\DiagnosticsRunner;
@@ -97,16 +97,16 @@ final class CanaryAdminControllerTest extends TestCase
         $productRepo = $this->createMock(EntityRepository::class);
         $productRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
 
-        $queueRepository = new MessengerQueueRepository($this->createStub(Connection::class));
+        $queueStats = FakeTransports::stats(['async' => 0, 'failed' => 0]);
 
         $locator = new CanaryControllerLocator(
             new EnvController($factory, $masker, '6.6.8.0', 'test'),
             new ConfigController($factory, $masker, new DiagnosticsRunner(), $conn),
             new LogController($factory, $this->logDir, $masker),
-            new QueueController($factory, $conn),
+            new QueueController($factory, $conn, $queueStats),
             new PluginsController($factory, $pluginRepo),
             new ReadinessController($runner, $factory),
-            new MetricsController($runner, $factory, new PrometheusFormatter(), $conn, $queueRepository, $orderRepo, $customerRepo, $productRepo),
+            new MetricsController($runner, $factory, new PrometheusFormatter(), $conn, $queueStats, $orderRepo, $customerRepo, $productRepo),
             new OpcacheController($factory),
             new ShopwareCacheController($factory, $this->createStub(CacheItemPoolInterface::class), null),
         );

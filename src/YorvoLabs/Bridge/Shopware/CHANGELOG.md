@@ -12,6 +12,17 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `bin/console canary:health:ready` runs the readiness checks (the same as `GET /health/ready`) in-process and exits with `1` when one fails; `--json` prints the result. Made for Kubernetes `exec` readiness probes and Docker `HEALTHCHECK`, which need no token, HTTPS or IP allowlist this way.
 - With `yorvolabs/canary`'s new `CANARY_PUBLIC_LIVENESS=true`, `GET /health/live` answers without a token, so Kubernetes `httpGet` liveness probes and load balancer health checks can call it.
 
+### Fixed
+
+- **Queue counts only worked with the Doctrine transport.** The `message_queue` health check, the `queue_depth` and `failed_messages` pre-deploy checks and the `shop_queue_depth` / `shop_queue_failed` metrics counted rows in the `messenger_messages` table. With Redis or AMQP (RabbitMQ) the table is empty or missing, so they reported `0`, and with the table missing the health check failed. They now count through Symfony Messenger, like `bin/console messenger:stats`: pending = every transport except the failure transport, failed = the failure transport. The health check detail lists the count per transport (`transports`).
+- **Pre-deploy passed when the queue could not be read.** A queue error counted as `0` messages, so `GET /deploy/pre` passed. `queue_depth` and `failed_messages` now fail, with the reason in `detail.error`.
+- The metrics endpoint reported `0` for `shop_queue_depth` and `shop_queue_failed` when the queue could not be read. It now leaves them out; the new `shop_queue_up` metric is `0` in that case and `1` otherwise.
+
+### Changed
+
+- `GET /diag/queue` has a new `transports` section with the count per transport for any transport. `queues` and `failed` still read the `messenger_messages` table, so they only cover the Doctrine transport.
+- `Repository\MessengerQueueRepository` is replaced by `Queue\MessengerQueueStats`.
+
 ### Documentation
 
 - **The Kubernetes probe example did not work**: Kubernetes does not expand `$(CANARY_TOKEN_MONITORING)` in `httpHeaders`, and with `APP_ENV=prod` the kubelet's plain-HTTP probes got `403 HTTPS required`. `docs/deployment/ci-cd.md` and `docs/api-reference.md` now use `CANARY_PUBLIC_LIVENESS` for liveness and `canary:health:ready` as an `exec` readiness probe.

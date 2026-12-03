@@ -13,7 +13,8 @@ use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Symfony\Component\HttpFoundation\Request;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\MetricsController;
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Queue\FakeTransports;
 use YorvoLabs\Canary\Contract\HealthCheckInterface;
 use YorvoLabs\Canary\Health\HealthCheckResult;
 use YorvoLabs\Canary\Health\HealthCheckRunner;
@@ -39,7 +40,7 @@ final class MetricsControllerTest extends TestCase
         return $check;
     }
 
-    private function makeController(Connection $connection, ?MessengerQueueRepository $queueRepository = null): MetricsController
+    private function makeController(Connection $connection, ?MessengerQueueStats $queueStats = null): MetricsController
     {
         /** @var \PHPUnit\Framework\MockObject\MockObject&EntityRepository<OrderCollection> $orderRepo */
         $orderRepo = $this->createMock(EntityRepository::class);
@@ -53,14 +54,14 @@ final class MetricsControllerTest extends TestCase
         $productRepo = $this->createMock(EntityRepository::class);
         $productRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
 
-        $queueRepository ??= new MessengerQueueRepository($this->createStub(Connection::class));
+        $queueStats ??= FakeTransports::stats(['async' => 0, 'failed' => 0]);
 
         return new MetricsController(
             new HealthCheckRunner([$this->passingCheck()]),
             $this->responseFactory,
             $this->prometheusFormatter,
             $connection,
-            $queueRepository,
+            $queueStats,
             $orderRepo,
             $customerRepo,
             $productRepo,
@@ -92,12 +93,10 @@ final class MetricsControllerTest extends TestCase
         // DBAL metrics in order: carts, newsletter
         $connection->method('fetchOne')->willReturnOnConsecutiveCalls(3, 100);
 
-        $queueConn = $this->createStub(Connection::class);
-        $queueConn->method('fetchOne')->willReturnOnConsecutiveCalls(20, 2);
-        $queueRepository = new MessengerQueueRepository($queueConn);
+        $queueStats = FakeTransports::stats(['async' => 15, 'low_priority' => 5, 'failed' => 2]);
 
         $metrics = json_decode(
-            (string) ($this->makeController($connection, $queueRepository))(Request::create('/canary/health/metrics', 'GET'))->getContent(),
+            (string) ($this->makeController($connection, $queueStats))(Request::create('/canary/health/metrics', 'GET'))->getContent(),
             true,
         )['data']['metrics'];
 
@@ -121,8 +120,24 @@ final class MetricsControllerTest extends TestCase
         )['data']['metrics'];
 
         self::assertSame(0, $metrics['shop_carts_active']);
-        self::assertSame(0, $metrics['shop_queue_depth']);
-        self::assertSame(0, $metrics['shop_queue_failed']);
+        self::assertSame(1, $metrics['shop_queue_up']);
+    }
+
+    #[Test]
+    public function it_leaves_out_queue_metrics_when_a_transport_cannot_be_read(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchOne')->willReturn(0);
+        $queueStats = FakeTransports::stats(['async' => new \RuntimeException('Connection refused'), 'failed' => 0]);
+
+        $metrics = json_decode(
+            (string) ($this->makeController($connection, $queueStats))(Request::create('/canary/health/metrics', 'GET'))->getContent(),
+            true,
+        )['data']['metrics'];
+
+        self::assertSame(0, $metrics['shop_queue_up']);
+        self::assertArrayNotHasKey('shop_queue_depth', $metrics);
+        self::assertArrayNotHasKey('shop_queue_failed', $metrics);
     }
 
     #[Test]

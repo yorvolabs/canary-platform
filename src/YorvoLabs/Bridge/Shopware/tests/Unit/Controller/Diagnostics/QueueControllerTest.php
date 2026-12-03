@@ -9,13 +9,14 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Diagnostics\QueueController;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Queue\FakeTransports;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 final class QueueControllerTest extends TestCase
 {
     private function makeController(Connection $connection): QueueController
     {
-        return new QueueController(new ResponseFactory(), $connection);
+        return new QueueController(new ResponseFactory(), $connection, FakeTransports::stats(['async' => 4, 'failed' => 1]));
     }
 
     /** @return array<string, mixed> */
@@ -109,5 +110,34 @@ final class QueueControllerTest extends TestCase
         self::assertArrayHasKey('detected', $data['workers']);
         self::assertIsBool($data['workers']['detected']);
         self::assertArrayHasKey('note', $data['workers']);
+    }
+
+    #[Test]
+    public function it_reports_the_count_of_every_transport(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn([]);
+        $connection->method('fetchAssociative')->willReturn(false);
+
+        $data = $this->invoke($connection);
+
+        self::assertSame(
+            ['pending' => 4, 'failed' => 1, 'failure_transport' => 'failed', 'counts' => ['async' => 4, 'failed' => 1]],
+            $data['transports'],
+        );
+    }
+
+    #[Test]
+    public function it_reports_an_unreadable_transport_as_an_error(): void
+    {
+        $controller = new QueueController(
+            new ResponseFactory(),
+            $this->createStub(Connection::class),
+            FakeTransports::stats(['async' => new \RuntimeException('Connection refused'), 'failed' => 0]),
+        );
+
+        $body = json_decode((string) $controller(Request::create('/canary/diag/queue'))->getContent(), true);
+
+        self::assertStringContainsString('Connection refused', $body['data']['transports']['error']);
     }
 }

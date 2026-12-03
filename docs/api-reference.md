@@ -136,8 +136,9 @@ Infrastructure metrics (OPcache, PHP memory, health check durations) plus Shopwa
       "shop_customers_count":         { "value": 8,     "help": "Customer registrations in the last 24 hour(s)", "type": "gauge" },
       "shop_revenue_total":           { "value": 3812.5,"help": "Total order revenue ... in the last 24 hour(s)", "type": "gauge" },
       "shop_carts_active":            { "value": 3,     "help": "Carts started or updated in the last 24 hour(s)", "type": "gauge" },
-      "shop_queue_depth":             { "value": 0,     "help": "Pending messages in the async queue", "type": "gauge" },
-      "shop_queue_failed":            { "value": 0,     "help": "Failed messages in the dead-letter queue", "type": "gauge" },
+      "shop_queue_up":                { "value": 1,     "help": "Whether the message counts of every queue transport could be read: 1=yes, 0=no", "type": "gauge" },
+      "shop_queue_depth":             { "value": 0,     "help": "Pending messages in all queue transports except the failure transport", "type": "gauge" },
+      "shop_queue_failed":            { "value": 0,     "help": "Messages in the failure transport", "type": "gauge" },
       "shop_newsletter_subscribers":  { "value": 6,     "help": "New newsletter sign-ups ... in the last 24 hour(s)", "type": "gauge" },
       "shop_products_count":          { "value": 240,   "help": "Total main products (excluding variants)", "type": "gauge" }
     }
@@ -145,6 +146,8 @@ Infrastructure metrics (OPcache, PHP memory, health check durations) plus Shopwa
   "meta": { "request_id": "...", "duration_ms": 18 }
 }
 ```
+
+Queue counts come from Symfony Messenger, like `bin/console messenger:stats`, so they work for every transport that can count messages (Doctrine, Redis, AMQP). `shop_queue_depth` is the sum over all transports except the failure transport (Shopware: `failed`); `shop_queue_failed` is the failure transport. When a transport cannot be read, `shop_queue_up` is `0` and the two queue metrics are left out, rather than reported as `0`.
 
 **Accept: text/plain** — Prometheus exposition format (version 0.0.4):
 
@@ -296,6 +299,8 @@ Runs pre-deploy readiness checks. Use this in your CI pipeline **before** deploy
 ```
 
 `maintenance_not_active` fails when any active sales channel is in maintenance, whoever switched it on, or when the sales channels cannot be read. `sales_channel_ids` lists the channels in maintenance.
+
+`queue_depth` and `failed_messages` count through Symfony Messenger (any transport that can count: Doctrine, Redis, AMQP; see the metrics endpoint). When a transport cannot be read, both fail, with the reason in `detail.error`; an unknown queue does not count as empty.
 
 If any registered pre-deploy hook fails, its result appears in `checks` with `"pass": false` and the top-level `"pass"` becomes `false`.
 
@@ -501,7 +506,9 @@ Tails the most recent application log file. Email addresses and IPv4 addresses i
 
 ### `GET /canary/diag/queue`
 
-Returns queue depth, failed message count, and worker detection status.
+Returns the message count of every Messenger transport, queue details from the Doctrine transport's `messenger_messages` table, and worker detection status.
+
+`transports` works with every transport that can count messages (Doctrine, Redis, AMQP); a transport that cannot count (e.g. `sync://`) has `null`. When a transport cannot be read, `transports` is `{"error": "..."}`. `queues` and `failed` read the `messenger_messages` table, so they are only filled with the Doctrine transport.
 
 **Response 200:**
 
@@ -509,6 +516,12 @@ Returns queue depth, failed message count, and worker detection status.
 {
   "ok": true,
   "data": {
+    "transports": {
+      "pending": 3,
+      "failed": 0,
+      "failure_transport": "failed",
+      "counts": { "async": 3, "failed": 0, "low_priority": 0 }
+    },
     "queues": [
       {
         "name": "async",

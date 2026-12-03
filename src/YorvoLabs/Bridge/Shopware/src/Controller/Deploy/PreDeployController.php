@@ -8,7 +8,8 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Attribute\Route;
 use YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance;
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\QueueSnapshot;
 use YorvoLabs\Canary\Configuration\DeployThreshold;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
@@ -27,8 +28,9 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  *   2. queue_depth            — pending messages ≤ CANARY_DEPLOY_QUEUE_THRESHOLD (default 100)
  *   3. failed_messages        — dead-letter count ≤ CANARY_DEPLOY_FAILED_THRESHOLD (default 0)
  *
- * Queue queries use try/catch so a missing messenger_messages table
- * (e.g. synchronous transport) counts as depth 0 rather than an error.
+ * Queue counts come from Symfony Messenger (any transport that can count). When
+ * a transport cannot be read, both queue checks fail: an unknown queue is not
+ * an empty one.
  *
  * Requires DEPLOY scope token.
  */
@@ -43,7 +45,7 @@ final class PreDeployController
     public function __construct(
         private readonly ResponseFactory $responseFactory,
         private readonly SalesChannelMaintenance $maintenance,
-        private readonly MessengerQueueRepository $queueRepository,
+        private readonly MessengerQueueStats $queueStats,
         private readonly Options $options,
         private readonly DeployHookRunner $hookRunner,
     ) {}
@@ -52,10 +54,16 @@ final class PreDeployController
     {
         $requestId = $request->attributes->getString('_canary_request_id') ?: null;
 
+        try {
+            $queue = $this->queueStats->collect();
+        } catch (\Throwable $e) {
+            $queue = $e->getMessage();
+        }
+
         $checks = [
             $this->checkMaintenanceNotActive(),
-            $this->checkQueueDepth(),
-            $this->checkFailedMessages(),
+            $this->checkQueueDepth($queue),
+            $this->checkFailedMessages($queue),
         ];
 
         foreach ($this->hookRunner->run(DeployPhase::PRE) as $hookResult) {
@@ -91,47 +99,43 @@ final class PreDeployController
         ];
     }
 
-    /** @return array{name: string, pass: bool, detail: array<string, mixed>} */
-    private function checkQueueDepth(): array
+    /**
+     * @param QueueSnapshot|string $queue the snapshot, or why it could not be taken
+     *
+     * @return array{name: string, pass: bool, detail: array<string, mixed>}
+     */
+    private function checkQueueDepth(QueueSnapshot|string $queue): array
     {
         $threshold = $this->options->getDeployThreshold(DeployThreshold::QUEUE);
-        $depth     = $this->queryPendingMessages();
+
+        if (is_string($queue)) {
+            return ['name' => 'queue_depth', 'pass' => false, 'detail' => ['error' => $queue, 'threshold' => $threshold]];
+        }
 
         return [
             'name'   => 'queue_depth',
-            'pass'   => $depth <= $threshold,
-            'detail' => ['depth' => $depth, 'threshold' => $threshold],
+            'pass'   => $queue->pending <= $threshold,
+            'detail' => ['depth' => $queue->pending, 'threshold' => $threshold],
         ];
     }
 
-    /** @return array{name: string, pass: bool, detail: array<string, mixed>} */
-    private function checkFailedMessages(): array
+    /**
+     * @param QueueSnapshot|string $queue the snapshot, or why it could not be taken
+     *
+     * @return array{name: string, pass: bool, detail: array<string, mixed>}
+     */
+    private function checkFailedMessages(QueueSnapshot|string $queue): array
     {
         $threshold = $this->options->getDeployThreshold(DeployThreshold::FAILED);
-        $count     = $this->queryFailedMessages();
+
+        if (is_string($queue)) {
+            return ['name' => 'failed_messages', 'pass' => false, 'detail' => ['error' => $queue, 'threshold' => $threshold]];
+        }
 
         return [
             'name'   => 'failed_messages',
-            'pass'   => $count <= $threshold,
-            'detail' => ['count' => $count, 'threshold' => $threshold],
+            'pass'   => $queue->failed <= $threshold,
+            'detail' => ['count' => $queue->failed, 'threshold' => $threshold],
         ];
-    }
-
-    private function queryPendingMessages(): int
-    {
-        try {
-            return $this->queueRepository->fetchPendingCount();
-        } catch (\Throwable) {
-            return 0;
-        }
-    }
-
-    private function queryFailedMessages(): int
-    {
-        try {
-            return $this->queueRepository->fetchFailedCount();
-        } catch (\Throwable) {
-            return 0;
-        }
     }
 }

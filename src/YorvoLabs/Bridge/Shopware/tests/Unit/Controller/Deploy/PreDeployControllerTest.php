@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Controller\Deploy;
 
-use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy\PreDeployController;
 use YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance;
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
 use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Maintenance\InMemorySalesChannelRepository;
 use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Maintenance\InMemorySystemConfigTrait;
+use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Queue\FakeTransports;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Response\ResponseFactory;
@@ -37,18 +36,17 @@ final class PreDeployControllerTest extends TestCase
         bool $maintenanceEnabled = false,
         int $queueDepth = 0,
         int $failedCount = 0,
+        \Throwable|null $queueError = null,
     ): PreDeployController {
         $salesChannels = new InMemorySalesChannelRepository();
         $salesChannels->add(self::STOREFRONT, 'Storefront', maintenance: $maintenanceEnabled);
         $maintenance = new SalesChannelMaintenance($salesChannels, $this->inMemorySystemConfig($this->config));
 
-        $connection = $this->createStub(Connection::class);
-        $connection->method('fetchOne')->willReturnOnConsecutiveCalls($queueDepth, $failedCount);
-        $queueRepository = new MessengerQueueRepository($connection);
+        $queueStats = FakeTransports::stats(['async' => $queueError ?? $queueDepth, 'failed' => $failedCount]);
 
         $options = Options::fromArray([]);
 
-        return new PreDeployController($this->responseFactory, $maintenance, $queueRepository, $options, new DeployHookRunner());
+        return new PreDeployController($this->responseFactory, $maintenance, $queueStats, $options, new DeployHookRunner());
     }
 
     #[Test]
@@ -83,13 +81,10 @@ final class PreDeployControllerTest extends TestCase
         $maintenance = $this->createStub(SalesChannelMaintenance::class);
         $maintenance->method('activeChannelsInMaintenance')->willThrowException(new \RuntimeException('DB down'));
 
-        $connection = $this->createStub(Connection::class);
-        $connection->method('fetchOne')->willReturn(0);
-
         $controller = new PreDeployController(
             $this->responseFactory,
             $maintenance,
-            new MessengerQueueRepository($connection),
+            FakeTransports::stats(['async' => 0, 'failed' => 0]),
             Options::fromArray([]),
             new DeployHookRunner(),
         );
@@ -124,6 +119,21 @@ final class PreDeployControllerTest extends TestCase
         $check = $this->findCheck($body['data']['checks'], 'failed_messages');
         self::assertFalse($check['pass']);
         self::assertSame(1, $check['detail']['count']);
+    }
+
+    #[Test]
+    public function both_queue_checks_fail_when_a_transport_cannot_be_read(): void
+    {
+        $controller = $this->makeController(queueError: new \RuntimeException('Connection refused'));
+
+        $body = json_decode((string) $controller(Request::create('/canary/deploy/pre', 'GET'))->getContent(), true);
+
+        self::assertFalse($body['data']['pass']);
+        foreach (['queue_depth', 'failed_messages'] as $name) {
+            $check = $this->findCheck($body['data']['checks'], $name);
+            self::assertFalse($check['pass'], $name);
+            self::assertStringContainsString('Connection refused', $check['detail']['error']);
+        }
     }
 
     #[Test]

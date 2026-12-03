@@ -97,7 +97,7 @@
         </service>
 
         <service id="YorvoLabs\Canary\Bridge\Shopware\Health\MessageQueueCheck">
-            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats"/>
             <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
             <tag name="canary.health_check"/>
         </service>
@@ -127,7 +127,7 @@
             <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
             <argument type="service" id="YorvoLabs\Canary\Response\PrometheusFormatter"/>
             <argument type="service" id="Doctrine\DBAL\Connection"/>
-            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats"/>
             <argument type="service" id="order.repository"/>
             <argument type="service" id="customer.repository"/>
             <argument type="service" id="product.repository"/>
@@ -166,7 +166,7 @@
         <service id="YorvoLabs\Canary\Bridge\Shopware\Controller\Deploy\PreDeployController">
             <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
             <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Maintenance\SalesChannelMaintenance"/>
-            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats"/>
             <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
             <argument type="service" id="YorvoLabs\Canary\Deploy\DeployHookRunner"/>
             <tag name="controller.service_arguments"/>
@@ -198,9 +198,10 @@
              Diagnostics
              =================================================================== -->
 
-        <!-- MessengerQueueRepository: single source of truth for messenger_messages SQL. -->
-        <service id="YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository">
-            <argument type="service" id="Doctrine\DBAL\Connection"/>
+        <!-- MessengerQueueStats: message counts of every Messenger transport (like messenger:stats). -->
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats">
+            <argument type="service" id="messenger.receiver_locator"/>
+            <argument type="service" id="messenger.failure_transports.default" on-invalid="null"/>
         </service>
 
         <!-- SensitiveValueMasker: replaces sensitive keys with [REDACTED]. -->
@@ -254,6 +255,7 @@
         <service id="YorvoLabs\Canary\Bridge\Shopware\Controller\Diagnostics\QueueController">
             <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
             <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats"/>
             <tag name="controller.service_arguments"/>
         </service>
 

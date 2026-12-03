@@ -20,7 +20,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\RangeFilter;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
-use YorvoLabs\Canary\Bridge\Shopware\Repository\MessengerQueueRepository;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
 use YorvoLabs\Canary\Health\HealthCheckResult;
 use YorvoLabs\Canary\Health\HealthCheckRunner;
 use YorvoLabs\Canary\Health\HealthStatus;
@@ -71,7 +71,7 @@ final class MetricsController
         private readonly ResponseFactory $responseFactory,
         private readonly PrometheusFormatter $prometheusFormatter,
         private readonly Connection $connection,
-        private readonly MessengerQueueRepository $queueRepository,
+        private readonly MessengerQueueStats $queueStats,
         private readonly EntityRepository $orderRepository,
         private readonly EntityRepository $customerRepository,
         private readonly EntityRepository $productRepository,
@@ -210,25 +210,33 @@ final class MetricsController
             'type'  => 'gauge',
         ];
 
+        // When a transport cannot be read, the queue metrics are left out rather
+        // than reported as 0; shop_queue_up tells the two cases apart.
         try {
-            $queueDepth  = $this->queueRepository->fetchPendingCount();
-            $queueFailed = $this->queueRepository->fetchFailedCount();
+            $queue = $this->queueStats->collect();
         } catch (\Throwable) {
-            $queueDepth  = 0;
-            $queueFailed = 0;
+            $queue = null;
         }
 
-        $metrics['shop_queue_depth'] = [
-            'value' => $queueDepth,
-            'help'  => 'Pending messages in the async queue',
+        $metrics['shop_queue_up'] = [
+            'value' => $queue !== null ? 1 : 0,
+            'help'  => 'Whether the message counts of every queue transport could be read: 1=yes, 0=no',
             'type'  => 'gauge',
         ];
 
-        $metrics['shop_queue_failed'] = [
-            'value' => $queueFailed,
-            'help'  => 'Failed messages in the dead-letter queue',
-            'type'  => 'gauge',
-        ];
+        if ($queue !== null) {
+            $metrics['shop_queue_depth'] = [
+                'value' => $queue->pending,
+                'help'  => 'Pending messages in all queue transports except the failure transport',
+                'type'  => 'gauge',
+            ];
+
+            $metrics['shop_queue_failed'] = [
+                'value' => $queue->failed,
+                'help'  => 'Messages in the failure transport',
+                'type'  => 'gauge',
+            ];
+        }
 
         $metrics['shop_revenue_total'] = [
             'value' => $orderRevenue,
