@@ -89,15 +89,15 @@ curl -sf -H "Authorization: Bearer $MONITORING_TOKEN" \
 # Pre-deploy check
 curl -sf -H "Authorization: Bearer $DEPLOY_TOKEN" $BASE/canary/deploy/pre
 
-# Verify a wrong token returns 403
+# Verify a wrong token returns 401
 curl -o /dev/null -w "%{http_code}" \
      -H "Authorization: Bearer wrongtoken00000000000000000000000000000000000000000000000000000000" \
      $BASE/canary/health/live
-# Expected: 403
+# Expected: 401
 ```
 
 - [ ] All smoke tests pass
-- [ ] Wrong token returns 403 (not 200 or 500)
+- [ ] Wrong token returns 401 (not 200 or 500)
 
 ---
 
