@@ -39,6 +39,7 @@ final class Options
         private readonly array $enabledFeatures,
         private readonly array $rateLimits,
         private readonly array $deployThresholds,
+        private readonly bool $publicLiveness,
     ) {}
 
     /**
@@ -78,6 +79,7 @@ final class Options
                 DeployThreshold::QUEUE->value  => (int) ($config['CANARY_DEPLOY_QUEUE_THRESHOLD'] ?? 100),
                 DeployThreshold::FAILED->value => (int) ($config['CANARY_DEPLOY_FAILED_THRESHOLD'] ?? 0),
             ],
+            publicLiveness: filter_var($config['CANARY_PUBLIC_LIVENESS'] ?? false, FILTER_VALIDATE_BOOLEAN),
         );
     }
 
@@ -117,6 +119,7 @@ final class Options
             'CANARY_FEATURES',
             'CANARY_DEPLOY_QUEUE_THRESHOLD',
             'CANARY_DEPLOY_FAILED_THRESHOLD',
+            'CANARY_PUBLIC_LIVENESS',
             ...array_map(fn(TokenScope $s) => $s->envVar(), TokenScope::cases()),
         ];
 
@@ -167,6 +170,16 @@ final class Options
     public function getRateLimit(RateLimitGroup $group): int
     {
         return $this->rateLimits[$group->value];
+    }
+
+    /**
+     * CANARY_PUBLIC_LIVENESS: GET {prefix}/health/live answers without token,
+     * HTTPS or IP allowlist (rate limiting still applies), so that a kubelet
+     * httpGet probe or load balancer health check can call it. Off by default.
+     */
+    public function isLivenessPublic(): bool
+    {
+        return $this->publicLiveness;
     }
 
     public function getDeployThreshold(DeployThreshold $key): int

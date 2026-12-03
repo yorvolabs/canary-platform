@@ -45,6 +45,7 @@ final class RequestGuardSubscriberTest extends TestCase
         array $cidrs = [],
         int $rateLimit = 60,
         array $enabledFeatures = [],
+        bool $publicLiveness = false,
     ): RequestGuardSubscriber {
         $tokenMap = [
             TokenScope::MONITORING->value => ScopedToken::fromEnv(TokenScope::MONITORING, self::MONITORING_TOKEN),
@@ -58,6 +59,9 @@ final class RequestGuardSubscriberTest extends TestCase
         ];
         if ($enabledFeatures !== []) {
             $rawConfig['CANARY_FEATURES'] = implode(',', $enabledFeatures);
+        }
+        if ($publicLiveness) {
+            $rawConfig['CANARY_PUBLIC_LIVENESS'] = 'true';
         }
         $config = Options::fromArray($rawConfig);
         $ipChecker   = new IpAllowlistChecker($cidrs);
@@ -305,5 +309,68 @@ final class RequestGuardSubscriberTest extends TestCase
 
         // Empty feature list means all features enabled — valid token must pass through
         self::assertFalse($event->hasResponse(), 'All features should be enabled when CANARY_FEATURES is empty');
+    }
+
+    #[Test]
+    public function public_liveness_answers_without_token_https_or_allowlist(): void
+    {
+        $sub   = $this->makeSubscriber(production: true, cidrs: ['10.0.0.0/8'], publicLiveness: true);
+        $event = $this->makeEvent('/canary/health/live', ip: '192.168.1.1', https: false);
+        $sub->onKernelRequest($event);
+
+        self::assertFalse($event->hasResponse());
+        self::assertNotSame('', $event->getRequest()->attributes->getString('_canary_request_id'));
+        self::assertNull($event->getRequest()->attributes->get('_canary_scope'));
+        self::assertSame([], $this->auditRecords, 'Passed public liveness requests are not audited');
+    }
+
+    #[Test]
+    public function public_liveness_does_not_open_other_endpoints(): void
+    {
+        $sub = $this->makeSubscriber(production: true, cidrs: ['10.0.0.0/8'], publicLiveness: true);
+
+        $ready = $this->makeEvent('/canary/health/ready', ip: '10.0.0.1');
+        $sub->onKernelRequest($ready);
+        self::assertSame(401, $ready->getResponse()?->getStatusCode());
+
+        $post = $this->makeEvent('/canary/health/live', method: 'POST', ip: '10.0.0.1');
+        $sub->onKernelRequest($post);
+        self::assertSame(401, $post->getResponse()?->getStatusCode());
+
+        $suffix = $this->makeEvent('/canary/health/live/x', ip: '10.0.0.1');
+        $sub->onKernelRequest($suffix);
+        self::assertSame(401, $suffix->getResponse()?->getStatusCode());
+    }
+
+    #[Test]
+    public function public_liveness_is_still_rate_limited(): void
+    {
+        $sub = $this->makeSubscriber(production: true, rateLimit: 1, publicLiveness: true);
+        $sub->onKernelRequest($this->makeEvent('/canary/health/live', https: false));
+
+        $event = $this->makeEvent('/canary/health/live', https: false);
+        $sub->onKernelRequest($event);
+
+        self::assertSame(429, $event->getResponse()?->getStatusCode());
+        self::assertCount(1, $this->auditRecords);
+    }
+
+    #[Test]
+    public function public_liveness_is_404_when_health_is_disabled(): void
+    {
+        $sub   = $this->makeSubscriber(production: true, enabledFeatures: ['cache'], publicLiveness: true);
+        $event = $this->makeEvent('/canary/health/live', https: false);
+        $sub->onKernelRequest($event);
+
+        self::assertSame(404, $event->getResponse()?->getStatusCode());
+    }
+
+    #[Test]
+    public function liveness_needs_a_token_by_default(): void
+    {
+        $event = $this->makeEvent('/canary/health/live');
+        $this->makeSubscriber(production: true)->onKernelRequest($event);
+
+        self::assertSame(401, $event->getResponse()?->getStatusCode());
     }
 }

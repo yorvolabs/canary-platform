@@ -4,6 +4,17 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `bin/console canary:health:ready` runs the readiness checks (the same as `GET /health/ready`) in-process and exits with `1` when one fails; `--json` prints the result. Made for Kubernetes `exec` readiness probes and Docker `HEALTHCHECK`, which need no token, HTTPS or IP allowlist this way.
+- With `yorvolabs/canary`'s new `CANARY_PUBLIC_LIVENESS=true`, `GET /health/live` answers without a token, so Kubernetes `httpGet` liveness probes and load balancer health checks can call it.
+
+### Documentation
+
+- **The Kubernetes probe example did not work**: Kubernetes does not expand `$(CANARY_TOKEN_MONITORING)` in `httpHeaders`, and with `APP_ENV=prod` the kubelet's plain-HTTP probes got `403 HTTPS required`. `docs/deployment/ci-cd.md` and `docs/api-reference.md` now use `CANARY_PUBLIC_LIVENESS` for liveness and `canary:health:ready` as an `exec` readiness probe.
+
 ## [1.3.1] — 2026-12-03
 
 ### Fixed

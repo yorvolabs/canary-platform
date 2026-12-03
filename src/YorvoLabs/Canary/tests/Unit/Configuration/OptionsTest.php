@@ -222,4 +222,21 @@ final class OptionsTest extends TestCase
     {
         self::assertSame([], Options::fromArray([])->getAllowedCidrs());
     }
+
+    #[Test]
+    public function public_liveness_is_off_by_default(): void
+    {
+        self::assertFalse(Options::fromArray([])->isLivenessPublic());
+        self::assertFalse(Options::fromArray(['CANARY_PUBLIC_LIVENESS' => ''])->isLivenessPublic());
+        self::assertFalse(Options::fromArray(['CANARY_PUBLIC_LIVENESS' => 'false'])->isLivenessPublic());
+        self::assertFalse(Options::fromArray(['CANARY_PUBLIC_LIVENESS' => '0'])->isLivenessPublic());
+    }
+
+    #[Test]
+    public function public_liveness_accepts_the_usual_true_values(): void
+    {
+        foreach (['1', 'true', 'TRUE', 'yes', 'on', true] as $value) {
+            self::assertTrue(Options::fromArray(['CANARY_PUBLIC_LIVENESS' => $value])->isLivenessPublic(), var_export($value, true));
+        }
+    }
 }

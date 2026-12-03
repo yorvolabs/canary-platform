@@ -28,7 +28,7 @@ Canary is a set of secure, auditable HTTP endpoints for health monitoring, cache
 ## Quick reference
 
 ```
-GET  /{prefix}/health/live          → liveness probe (no token for monitoring scope)
+GET  /{prefix}/health/live          → liveness probe (no token with CANARY_PUBLIC_LIVENESS=true)
 GET  /{prefix}/health/ready         → readiness (all health checks)
 GET  /{prefix}/health/metrics       → Prometheus or JSON metrics
 

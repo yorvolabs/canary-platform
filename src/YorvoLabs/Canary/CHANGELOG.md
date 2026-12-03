@@ -4,6 +4,12 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `CANARY_PUBLIC_LIVENESS` (env only, default `false`). When `true`, `GET`/`HEAD {prefix}/health/live` skips the HTTPS requirement, the IP allowlist and token authentication, so that Kubernetes `httpGet` probes and load balancer health checks can call it. It is still rate limited; successful calls are not audited. `Options::isLivenessPublic()` returns the setting. Every other endpoint is unchanged. See "Probes" in `docs/configuration.md`.
+
 ## [1.3.1] — 2026-12-03
 
 No changes to this package. Released together with `yorvolabs/canary-bridge-shopware` 1.3.1, which fixes maintenance mode (see its changelog).

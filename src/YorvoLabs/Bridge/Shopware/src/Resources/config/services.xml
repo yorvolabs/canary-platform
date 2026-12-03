@@ -299,6 +299,11 @@
             <tag name="console.command"/>
         </service>
 
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Command\HealthReadyCommand">
+            <argument type="service" id="YorvoLabs\Canary\Health\HealthCheckRunner"/>
+            <tag name="console.command"/>
+        </service>
+
     </services>
 
 </container>

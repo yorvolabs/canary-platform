@@ -37,6 +37,13 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  *   4. Token authentication + scope — 401 missing, 503 not configured,
  *      401 wrong token, 403 insufficient scope
  *
+ * Public liveness (CANARY_PUBLIC_LIVENESS, off by default): GET/HEAD
+ * {prefix}/health/live skips layers 1, 2 and 4, so that a kubelet httpGet
+ * probe (plain HTTP, no headers from secrets, node IP) can call it. It is
+ * still rate limited. It answers only {"status": "alive"}. Passed public
+ * liveness requests are not audited: they are anonymous and arrive every few
+ * seconds.
+ *
  * The allowlist runs before the rate limiter so that requests from blocked
  * IPs are rejected without touching rate-limiter state: they cannot create
  * buckets or cause rate-limiter writes.
@@ -121,15 +128,19 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         $startedAt = microtime(true);
         $ip = $request->getClientIp() ?? '0.0.0.0';
 
+        $publicLiveness = $this->config->isLivenessPublic()
+            && $path === $prefix . '/health/live'
+            && in_array($request->getMethod(), ['GET', 'HEAD'], true);
+
         // Layer 1: HTTPS enforcement in production.
-        if ($this->config->isProduction() && !$request->isSecure()) {
+        if (!$publicLiveness && $this->config->isProduction() && !$request->isSecure()) {
             $this->audit($ip, null, $path, $request->getMethod(), 403, $startedAt, AuthFailureReason::HTTPS_REQUIRED);
             $event->setResponse($this->responseFactory->forbidden('HTTPS required in production', $requestId));
             return;
         }
 
         // Layer 2: IP allowlist.
-        if (!$this->ipChecker->isAllowed($ip)) {
+        if (!$publicLiveness && !$this->ipChecker->isAllowed($ip)) {
             $this->audit($ip, null, $path, $request->getMethod(), 403, $startedAt, AuthFailureReason::IP_NOT_ALLOWED);
             $event->setResponse($this->responseFactory->forbidden('IP not in allowlist', $requestId));
             return;
@@ -158,6 +169,11 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         if ($rateLimitResult !== null && !$rateLimitResult->allowed) {
             $this->audit($ip, null, $path, $request->getMethod(), 429, $startedAt, AuthFailureReason::RATE_LIMITED);
             $event->setResponse($this->responseFactory->tooManyRequests($rateLimitResult->retryAfterSeconds, $requestId));
+            return;
+        }
+
+        if ($publicLiveness) {
+            $request->attributes->set('_canary_request_id', $requestId);
             return;
         }
 

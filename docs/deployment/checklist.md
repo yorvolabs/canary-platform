@@ -103,8 +103,8 @@ curl -o /dev/null -w "%{http_code}" \
 
 ## Monitoring integration
 
-- [ ] Liveness probe configured in Kubernetes / Docker / load balancer health check
-- [ ] Readiness probe configured
+- [ ] Liveness probe configured in Kubernetes / Docker / load balancer health check (`CANARY_PUBLIC_LIVENESS=true` if it cannot send a token)
+- [ ] Readiness probe configured (`bin/console canary:health:ready` as an `exec` probe in Kubernetes)
 - [ ] Prometheus scrape job added (or metrics polling set up)
 - [ ] Alerts defined: `health_check_*` metrics, `shop_queue_depth`, `shop_queue_failed`
 

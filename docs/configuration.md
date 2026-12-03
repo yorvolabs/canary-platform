@@ -115,6 +115,20 @@ CANARY_FEATURES=
 
 ---
 
+## Probes
+
+| Env var | Admin config key | Default | Description |
+|---|---|---|---|
+| `CANARY_PUBLIC_LIVENESS` | — (env only) | `false` | `true`: `GET /canary/health/live` answers without token, HTTPS or IP allowlist check |
+
+Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token, and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint. It still counts toward the `/health/*` rate limit, and it returns only `{"status": "alive"}`; anyone who can reach it learns that Canary is installed under this prefix. Successful anonymous calls are not written to the audit log. All other endpoints, `/health/ready` included, keep requiring a token.
+
+In Shopware, `/health/live` also needs the database: Shopware loads its plugins from it, so while the database is unreachable every request gets `500`. See the note on database outages in [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
+
+For readiness, run `bin/console canary:health:ready` (an `exec` probe or Docker `HEALTHCHECK`): it runs the readiness checks in-process and exits with `1` when one fails. `--json` prints the result as JSON. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
+
+---
+
 ## Maintenance mode
 
 | Admin config key | Description |

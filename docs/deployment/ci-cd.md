@@ -201,7 +201,15 @@ echo "$post" | jq .
 
 ## Kubernetes rolling deploy with health probes
 
-When using Kubernetes, configure the Canary health endpoints directly as probes. Kubernetes will automatically delay routing traffic to a new pod until the readiness probe passes.
+Kubernetes delays routing traffic to a new pod until its readiness probe passes. Two things rule out plain `httpGet` probes with a token:
+
+- Kubernetes does not expand `$(VAR)` in `httpHeaders` (only in `command`, `args` and `env`), so a probe cannot send a token from a Secret.
+- The kubelet calls the pod over plain HTTP, at the pod IP, from the node's IP. With `APP_ENV=prod`, Canary answers `403 HTTPS required` to that, and the node IP is usually not in `CANARY_ALLOWED_CIDRS`.
+
+So:
+
+- **Liveness**: set `CANARY_PUBLIC_LIVENESS=true`. Then `GET /canary/health/live` needs no token, works over HTTP and ignores the IP allowlist (it is still rate limited). See [Configuration](../configuration.md#probes).
+- **Readiness**: run `bin/console canary:health:ready` as an `exec` probe. It runs the same checks as `GET /canary/health/ready` in-process, without HTTP, and exits with 1 when one fails.
 
 ```yaml
 # deployment.yaml (relevant excerpt)
@@ -210,32 +218,37 @@ spec:
     spec:
       containers:
         - name: shopware
+          env:
+            - name: CANARY_PUBLIC_LIVENESS
+              value: "true"
           livenessProbe:
             httpGet:
               path: /canary/health/live
               port: 8080
-              httpHeaders:
-                - name: Authorization
-                  value: Bearer $(CANARY_TOKEN_MONITORING)
             initialDelaySeconds: 10
             periodSeconds: 15
-            failureThreshold: 3
+            timeoutSeconds: 5
+            failureThreshold: 3   # restart after ~45 s without an answer
 
           readinessProbe:
-            httpGet:
-              path: /canary/health/ready
-              port: 8080
-              httpHeaders:
-                - name: Authorization
-                  value: Bearer $(CANARY_TOKEN_MONITORING)
+            exec:
+              # Runs in the image's working directory (/var/www/html in the Shopware images).
+              command: ["php", "bin/console", "canary:health:ready"]
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 10   # the default of 1 s is too short for a console command
             failureThreshold: 3
 ```
 
 With this setup:
-- `livenessProbe` restarts pods that are stuck (PHP-FPM deadlock, OOM kill, etc.)
-- `readinessProbe` prevents new pods from receiving traffic until all health checks pass
+- `livenessProbe` restarts pods whose web server or PHP-FPM no longer answers (deadlock, all workers stuck)
+- `readinessProbe` keeps traffic away from a pod until all health checks pass
 - Rolling deploys drain the old pod only after the new pod is ready
+
+**Liveness and database outages.** `/health/live` runs no checks, but Shopware reads its list of active plugins from the database when it boots a request. While the database is unreachable, Shopware answers every request with `500`, Canary's included, so the liveness probe fails and Kubernetes restarts pods, which does not bring the database back. Keep `failureThreshold × periodSeconds` well above a short database blip (the example allows 45 s), or use a `tcpSocket` probe on the web port for liveness if restarts during a database outage are not acceptable.
+
+The kubelet calls the pod directly, not through the ingress. If you do not want `/canary/health/live` reachable from the internet, block the path at the ingress or load balancer; the probe keeps working.
+
+The same command works as a Docker health check: `HEALTHCHECK CMD php bin/console canary:health:ready || exit 1`.
 
 The deploy token calls (`/deploy/pre`, `/deploy/post`) should still be made from your CI pipeline, not from the pod itself.

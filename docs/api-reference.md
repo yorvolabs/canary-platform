@@ -54,6 +54,8 @@ All endpoints share a configurable URL prefix (default: `canary`, set via `CANAR
 
 Liveness probe. Confirms the PHP process is running. Does **not** execute health checks against dependencies.
 
+With `CANARY_PUBLIC_LIVENESS=true` this endpoint needs no token and skips the HTTPS requirement and the IP allowlist (rate limiting still applies), so that Kubernetes or a load balancer can call it. See [Configuration](configuration.md#probes).
+
 **Response 200:**
 
 ```json
@@ -102,24 +104,7 @@ Status values: `pass`, `warn`, `fail`.
 
 The response `Content-Type` is `application/health+json` (RFC 8908).
 
-**Kubernetes probe example:**
-
-```yaml
-livenessProbe:
-  httpGet:
-    path: /canary/health/live
-    httpHeaders:
-      - name: Authorization
-        value: Bearer $(CANARY_TOKEN_MONITORING)
-readinessProbe:
-  httpGet:
-    path: /canary/health/ready
-    httpHeaders:
-      - name: Authorization
-        value: Bearer $(CANARY_TOKEN_MONITORING)
-  failureThreshold: 3
-  periodSeconds: 10
-```
+**Kubernetes probes:** an `httpGet` probe cannot send a token from a Secret, and it calls the pod over plain HTTP. Use `CANARY_PUBLIC_LIVENESS=true` for the liveness probe and `bin/console canary:health:ready` as an `exec` readiness probe; it runs these checks in-process and exits with 1 on `fail`. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 
 ---
 

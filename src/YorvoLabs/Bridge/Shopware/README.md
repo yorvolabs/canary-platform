@@ -64,7 +64,7 @@ All endpoints use a configurable prefix (`CANARY_ROUTE_PREFIX`, default: `canary
 
 | Method | Path | Scope | Description |
 |---|---|---|---|
-| GET | `/canary/health/live` | MONITORING | Liveness probe |
+| GET | `/canary/health/live` | MONITORING (none with `CANARY_PUBLIC_LIVENESS=true`) | Liveness probe |
 | GET | `/canary/health/ready` | MONITORING | Readiness probe (all health checks) |
 | GET | `/canary/health/metrics` | MONITORING | Prometheus/JSON metrics |
 | GET | `/canary/cache/opcache` | CACHE | OPcache status |
