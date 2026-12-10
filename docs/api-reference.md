@@ -1,23 +1,76 @@
 # API Reference
 
-All endpoints share a configurable URL prefix (default: `canary`, set via `CANARY_ROUTE_PREFIX`). Examples below use the default.
+All endpoints live under a configurable URL prefix (default `canary`, set with `CANARY_ROUTE_PREFIX`; see [Configuration](configuration.md#routing)). The examples use the default prefix.
 
-## Standard envelopes
+Every request needs a bearer token for the endpoint's scope, or the `ADMIN` token:
+
+```bash
+curl -H "Authorization: Bearer $CANARY_TOKEN_MONITORING" https://your-shop.example/canary/health/ready
+```
+
+See [Authentication](authentication.md) for scopes, tokens and the order of the access checks.
+
+## Overview
+
+| Method | Path | Scope | Feature group | Description |
+|---|---|---|---|---|
+| `GET` | [`/canary/health/live`](#get-canaryhealthlive) | `MONITORING` (none with public liveness) | `health` | Liveness probe |
+| `GET` | [`/canary/health/ready`](#get-canaryhealthready) | `MONITORING` | `health` | Readiness probe, runs all health checks |
+| `GET` | [`/canary/health/metrics`](#get-canaryhealthmetrics) | `MONITORING` | `health` | Metrics as JSON or Prometheus text |
+| `GET` | [`/canary/cache/opcache`](#get-canarycacheopcache) | `CACHE` | `cache` | OPcache status |
+| `POST` | [`/canary/cache/opcache/reset`](#post-canarycacheopcachereset) | `CACHE` | `cache` | Reset OPcache |
+| `POST` | [`/canary/cache/shopware`](#post-canarycacheshopware) | `CACHE` | `cache` | Clear the object and HTTP cache pools |
+| `POST` | [`/canary/cache/shopware/{pool}`](#post-canarycacheshopwarepool) | `CACHE` | `cache` | Clear one cache pool |
+| `POST` | [`/canary/cache/adapters`](#post-canarycacheadapters) | `ADMIN` | `cache` | Full Shopware cache clear plus OPcache reset |
+| `GET` | [`/canary/deploy/pre`](#get-canarydeploypre) | `DEPLOY` | `deploy` | Pre-deploy checks |
+| `POST` | [`/canary/deploy/post`](#post-canarydeploypost) | `DEPLOY` | `deploy` | Post-deploy steps |
+| `GET` | [`/canary/deploy/maintenance`](#get-canarydeploymaintenance) | `DEPLOY` | `deploy` | Maintenance state |
+| `PUT` | [`/canary/deploy/maintenance`](#put-canarydeploymaintenance) | `DEPLOY` | `deploy` | Switch maintenance on |
+| `DELETE` | [`/canary/deploy/maintenance`](#delete-canarydeploymaintenance) | `DEPLOY` | `deploy` | Switch maintenance off |
+| `GET` | [`/canary/diag/env`](#get-canarydiagenv) | `DIAGNOSTICS` | `diagnostics` | PHP, Shopware and masked environment |
+| `GET` | [`/canary/diag/config`](#get-canarydiagconfig) | `DIAGNOSTICS` | `diagnostics` | System config snapshot and validation checks |
+| `GET` | [`/canary/diag/logs`](#get-canarydiaglogs) | `DIAGNOSTICS` | `diagnostics` | Tail of the newest log file |
+| `GET` | [`/canary/diag/queue`](#get-canarydiagqueue) | `DIAGNOSTICS` | `diagnostics` | Message queue counts and workers |
+| `GET` | [`/canary/diag/plugins`](#get-canarydiagplugins) | `DIAGNOSTICS` | `diagnostics` | Installed plugins |
+
+The `ADMIN` token works for every endpoint. The feature group is the name used in `CANARY_FEATURES` ([Configuration](configuration.md#feature-flags)).
+
+The Shopware admin uses separate routes under `/api/_action/canary/*`; see [Admin UI proxy endpoints](#admin-ui-proxy-endpoints).
+
+---
+
+## Response format
 
 ### Success
+
+JSON endpoints return this envelope with status `200`:
 
 ```json
 {
   "ok": true,
-  "data": { ... },
+  "data": { },
   "meta": {
-    "request_id": "canary-550e8400-e29b-41d4-a716-446655440000",
+    "request_id": "canary-3f2a9c1b7e4d8a60",
     "duration_ms": 12
   }
 }
 ```
 
-### Error
+The examples below show only `data` unless the endpoint uses another format. Two endpoints do: [`/health/ready`](#get-canaryhealthready) (`application/health+json`) and [`/health/metrics`](#get-canaryhealthmetrics) with `Accept: text/plain` (Prometheus text).
+
+### Headers
+
+Every response from Canary carries:
+
+| Header | Value |
+|---|---|
+| `X-Canary-RequestId` | The request ID, `canary-` followed by 16 hex characters; the same as `meta.request_id` |
+| `Cache-Control` | `no-store, private` |
+| `X-Content-Type-Options` | `nosniff` |
+
+### Errors
+
+Errors use this envelope:
 
 ```json
 {
@@ -33,131 +86,169 @@ All endpoints share a configurable URL prefix (default: `canary`, set via `CANAR
 }
 ```
 
-### Error codes
-
-| HTTP | Code | Meaning |
+| HTTP | `code` | When |
 |---|---|---|
-| 400 | `BAD_REQUEST` | Invalid input (e.g. missing `confirm=true`) |
-| 401 | `UNAUTHORIZED` | Token missing, malformed or wrong (matches no configured token); `WWW-Authenticate: Bearer` header present |
-| 403 | `FORBIDDEN` | Token valid but its scope does not cover the endpoint, IP not in allowlist, or HTTP in production |
-| 404 | `NOT_FOUND` | Path under the prefix matches no endpoint group, or its group is disabled via `CANARY_FEATURES` (same response for both) |
-| 429 | `RATE_LIMITED` | Rate limit exceeded; `Retry-After: N` header present. Failed authentication attempts count toward the limit |
-| 503 | `SERVICE_UNAVAILABLE` | Token for scope not configured, or (not for `/health/*`) the rate limiter cannot use its storage |
+| `400` | `BAD_REQUEST` | Invalid input, for example `confirm=true` missing. `message` says what is wrong |
+| `401` | `UNAUTHORIZED` | Token missing, not a `Bearer` token, or matches no configured token. Sent with `WWW-Authenticate: Bearer` |
+| `403` | `FORBIDDEN` | Token valid but its scope does not cover the endpoint, client IP not in the allowlist, or plain HTTP with `APP_ENV=prod`. `message` is always `Access denied` |
+| `404` | `NOT_FOUND` | Path under the prefix matches no endpoint group, or its group is disabled in `CANARY_FEATURES` (same response for both). Also used by some endpoints, noted below |
+| `429` | `RATE_LIMITED` | Rate limit exceeded. Sent with `Retry-After: <seconds>`. See [Rate limiting](#rate-limiting) |
+| `503` | `SERVICE_UNAVAILABLE` | No token configured for the scope (and no `ADMIN` token), the rate limiter cannot use its storage (not for `/health/*`), or an endpoint-specific failure noted below |
+
+The access checks run before the endpoint, in the order described in [Authentication flow](authentication.md#authentication-flow), so every endpoint can answer `401`, `403`, `404`, `429` and `503` as above. The endpoint sections list only their own status codes.
+
+Errors that do not come from Canary use Shopware's error format instead, for example a path inside a group that matches no route (`/canary/cache/shopware/unknown`) or a wrong HTTP method.
+
+### Rate limiting
+
+Requests are counted per client IP (IPv6: per /64) and per group, over a one-minute window:
+
+| Group | Endpoints | Default limit | Setting |
+|---|---|---|---|
+| `health` | `/health/*` | 60 per minute | `CANARY_RATE_LIMIT_HEALTH` |
+| `mutation` | `/cache/*`, `/diag/*`, `/deploy/*` (one shared limit) | 10 per minute | `CANARY_RATE_LIMIT_MUTATION` |
+
+The limit is checked before the token, so requests with a missing or wrong token count too. Over the limit, the response is `429` with `Retry-After` set to the number of seconds to wait. If the rate limiter cannot use its storage, `/health/*` requests are still served and the other groups answer `503`. See [Configuration](configuration.md#rate-limiting).
 
 ---
 
 ## Health endpoints
 
-**Required scope:** `MONITORING`
+Scope `MONITORING`, feature group `health`, rate-limit group `health`.
 
 ### `GET /canary/health/live`
 
-Liveness probe. Confirms the PHP process is running. Does **not** execute health checks against dependencies.
+Liveness probe. Confirms that PHP answers requests; checks no dependencies.
 
-With `CANARY_PUBLIC_LIVENESS=true` this endpoint needs no token and skips the HTTPS requirement and the IP allowlist (rate limiting still applies), so that Kubernetes or a load balancer can call it. See [Configuration](configuration.md#probes).
+**Public liveness:** with `CANARY_PUBLIC_LIVENESS=true`, `GET` and `HEAD` on this path need no token and skip the HTTPS and IP allowlist checks. Rate limiting still applies. See [Configuration](configuration.md#probes).
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`.
+
+**Example `data`:**
 
 ```json
-{
-  "ok": true,
-  "data": { "status": "alive" },
-  "meta": { "request_id": "...", "duration_ms": 1 }
-}
+{ "status": "alive" }
 ```
-
----
 
 ### `GET /canary/health/ready`
 
-Readiness probe. Runs all registered health checks and aggregates results.
+Readiness probe. Runs every registered health check and returns the aggregated result.
 
-**Response 200 (PASS or WARN):**
+**Parameters:** none.
+
+**Responses:**
+
+| Status | When |
+|---|---|
+| `200` | Overall status `pass` or `warn` |
+| `503` | Overall status `fail` (at least one check failed) |
+
+The body is not the standard envelope. `Content-Type` is `application/health+json`:
 
 ```json
 {
   "status": "pass",
   "checks": [
+    { "name": "database", "status": "pass", "duration_ms": 4 },
+    { "name": "elasticsearch", "status": "pass", "duration_ms": 0, "detail": { "not_configured": true } },
     {
-      "name": "database",
-      "status": "pass",
-      "duration_ms": 4,
-      "detail": {},
-      "error": null
-    },
-    {
-      "name": "cache_adapter",
-      "status": "pass",
-      "duration_ms": 1,
-      "detail": {},
-      "error": null
+      "name": "message_queue",
+      "status": "warn",
+      "duration_ms": 3,
+      "detail": { "depth": 150, "failed": 0, "queue_threshold": 100, "failed_threshold": 0, "transports": { "async": 150, "failed": 0 } },
+      "error": "Queue depth (150) exceeds threshold (100)"
     }
   ],
-  "request_id": "canary-...",
-  "elapsed_ms": 12
+  "meta": { "request_id": "canary-3f2a9c1b7e4d8a60", "duration_ms": 12 }
 }
 ```
 
-**Response 503 (FAIL):** Same shape, `"status": "fail"`, at least one check has `"status": "fail"`.
+| Field | Meaning |
+|---|---|
+| `status` | `pass`, `warn` or `fail`: the worst status of all checks |
+| `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, plus any [custom health checks](extending/health-checks.md) |
+| `checks[].status` | `pass`, `warn` or `fail` |
+| `checks[].duration_ms` | Time the check took |
+| `checks[].detail` | Extra information; left out when empty |
+| `checks[].error` | Why the check warned or failed; left out when there is none |
+| `meta.duration_ms` | Time all checks took |
 
-Status values: `pass`, `warn`, `fail`.
-
-The response `Content-Type` is `application/health+json` (RFC 8908).
-
-**Kubernetes probes:** an `httpGet` probe cannot send a token from a Secret, and it calls the pod over plain HTTP. Use `CANARY_PUBLIC_LIVENESS=true` for the liveness probe and `bin/console canary:health:ready` as an `exec` readiness probe; it runs these checks in-process and exits with 1 on `fail`. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
-
----
+**Kubernetes probes:** an `httpGet` probe cannot send a token from a Secret, and calls the pod over plain HTTP. Use `CANARY_PUBLIC_LIVENESS=true` for the liveness probe and `bin/console canary:health:ready` as an `exec` readiness probe; it runs these checks in-process and exits with `1` on `fail`. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 
 ### `GET /canary/health/metrics`
 
-Infrastructure metrics (OPcache, PHP memory, health check durations) plus Shopware business metrics.
+Health check results, OPcache and PHP memory metrics, and Shopware business metrics.
 
 **Query parameters:**
 
-| Param | Default | Max | Description |
-|---|---|---|---|
-| `hours` | `24` | `744` | Look-back window for business metrics (hours) |
+| Name | Default | Description |
+|---|---|---|
+| `hours` | `24` | Look-back window in hours for the business metrics, clamped to 1–744 (31 days) |
 
-**Accept: application/json** (default) — wrapped envelope:
+**Headers:**
+
+| Name | Description |
+|---|---|
+| `Accept` | Prometheus text is returned only when the value is `text/plain` or starts with `text/plain;` or `text/plain,`. Anything else, including a missing header or `application/json, text/plain, */*`, returns JSON |
+
+**Responses:** `200`.
+
+**Example `data` (JSON):** a flat map of metric name to value.
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "metrics": {
-      "opcache_enabled":              { "value": 1,     "help": "...", "type": "gauge" },
-      "opcache_hit_rate":             { "value": 98.4,  "help": "...", "type": "gauge" },
-      "opcache_memory_used_bytes":    { "value": 45678, "help": "...", "type": "gauge" },
-      "opcache_memory_free_bytes":    { "value": 98765, "help": "...", "type": "gauge" },
-      "opcache_cached_scripts":       { "value": 312,   "help": "...", "type": "gauge" },
-      "php_memory_usage_bytes":       { "value": 31457, "help": "...", "type": "gauge" },
-      "health_check_database_ms":     { "value": 4,     "help": "...", "type": "gauge" },
-      "shop_orders_count":            { "value": 42,    "help": "Orders created in the last 24 hour(s)", "type": "gauge" },
-      "shop_customers_count":         { "value": 8,     "help": "Customer registrations in the last 24 hour(s)", "type": "gauge" },
-      "shop_revenue_total":           { "value": 3812.5,"help": "Total order revenue ... in the last 24 hour(s)", "type": "gauge" },
-      "shop_carts_active":            { "value": 3,     "help": "Carts started or updated in the last 24 hour(s)", "type": "gauge" },
-      "shop_queue_up":                { "value": 1,     "help": "Whether the message counts of every queue transport could be read: 1=yes, 0=no", "type": "gauge" },
-      "shop_queue_depth":             { "value": 0,     "help": "Pending messages in all queue transports except the failure transport", "type": "gauge" },
-      "shop_queue_failed":            { "value": 0,     "help": "Messages in the failure transport", "type": "gauge" },
-      "shop_newsletter_subscribers":  { "value": 6,     "help": "New newsletter sign-ups ... in the last 24 hour(s)", "type": "gauge" },
-      "shop_products_count":          { "value": 240,   "help": "Total main products (excluding variants)", "type": "gauge" }
-    }
-  },
-  "meta": { "request_id": "...", "duration_ms": 18 }
+  "metrics": {
+    "health_check_database": 1,
+    "health_check_database_duration_ms": 4,
+    "opcache_hit_rate": 98.4,
+    "opcache_memory_used_bytes": 45678901,
+    "opcache_memory_free_bytes": 98765432,
+    "php_memory_usage_bytes": 31457280,
+    "shop_orders_count": 42,
+    "shop_customers_count": 8,
+    "shop_carts_active": 3,
+    "shop_queue_up": 1,
+    "shop_queue_depth": 0,
+    "shop_queue_failed": 0,
+    "shop_revenue_total": 3812.5,
+    "shop_newsletter_subscribers": 6,
+    "shop_products_count": 240
+  }
 }
 ```
 
-Queue counts come from Symfony Messenger, like `bin/console messenger:stats`, so they work for every transport that can count messages (Doctrine, Redis, AMQP). `shop_queue_depth` is the sum over all transports except the failure transport (Shopware: `failed`); `shop_queue_failed` is the failure transport. When a transport cannot be read, `shop_queue_up` is `0` and the two queue metrics are left out, rather than reported as `0`.
+| Metric | Meaning |
+|---|---|
+| `health_check_<name>` | Status of each health check: `1` pass, `2` warn, `0` fail |
+| `health_check_<name>_duration_ms` | Duration of each health check |
+| `opcache_hit_rate` | OPcache hit rate in percent (0–100). OPcache metrics are left out when OPcache is not enabled |
+| `opcache_memory_used_bytes`, `opcache_memory_free_bytes` | OPcache memory |
+| `php_memory_usage_bytes` | PHP real memory usage of the request |
+| `shop_orders_count` | Orders created in the window |
+| `shop_customers_count` | Customers created in the window |
+| `shop_carts_active` | Carts started or updated in the window |
+| `shop_queue_up` | `1` if the message count of every queue transport could be read, else `0` |
+| `shop_queue_depth` | Pending messages in all transports except the failure transport. Left out when `shop_queue_up` is `0` |
+| `shop_queue_failed` | Messages in the failure transport. Left out when `shop_queue_up` is `0` |
+| `shop_revenue_total` | Sum of the order `amountTotal` in the window, rounded to 2 decimals |
+| `shop_newsletter_subscribers` | Newsletter recipients with status `direct` created in the window |
+| `shop_products_count` | Main products (variants not counted) |
 
-**Accept: text/plain** — Prometheus exposition format (version 0.0.4):
+The `shop_*` metrics other than the queue metrics are `0` when their query fails.
+
+Queue counts come from Symfony Messenger, like `bin/console messenger:stats`, so they work for every transport that can count messages (Doctrine, Redis, AMQP). The failure transport is Shopware's `failed`.
+
+**Prometheus text:** with `Accept: text/plain`, the same metrics in exposition format 0.0.4 (`Content-Type: text/plain; version=0.0.4; charset=utf-8`). Every name gets the prefix `canary_`, and each metric has `# HELP` and `# TYPE` lines (all are gauges):
 
 ```
-# HELP opcache_enabled 1 if OPcache is enabled
-# TYPE opcache_enabled gauge
-opcache_enabled 1
-# HELP shop_orders_count Orders created in the last 24 hour(s)
-# TYPE shop_orders_count gauge
-shop_orders_count 42
+# HELP canary_health_check_database Health check status for database: 1=pass, 2=warn, 0=fail
+# TYPE canary_health_check_database gauge
+canary_health_check_database 1
+# HELP canary_shop_orders_count Orders created in the last 24 hour(s)
+# TYPE canary_shop_orders_count gauge
+canary_shop_orders_count 42
 ...
 ```
 
@@ -165,207 +256,227 @@ shop_orders_count 42
 
 ```yaml
 - job_name: shopware_canary
-  bearer_token: <CANARY_TOKEN_MONITORING>
-  static_configs:
-    - targets: [your-shop.com]
+  scheme: https
   metrics_path: /canary/health/metrics
   params:
     hours: ["1"]
+  authorization:
+    type: Bearer
+    credentials: <CANARY_TOKEN_MONITORING>
+  # Ask for the plain text format, so that the Accept header starts with text/plain.
+  scrape_protocols: [PrometheusText0.0.4]
+  static_configs:
+    - targets: [your-shop.example]
 ```
 
 ---
 
 ## Cache endpoints
 
-**Required scope:** `CACHE`, except `POST /cache/adapters`, which needs `ADMIN`.
+Scope `CACHE` (except [`POST /cache/adapters`](#post-canarycacheadapters), which needs `ADMIN`), feature group `cache`, rate-limit group `mutation`.
 
 ### `GET /canary/cache/opcache`
 
-Returns a snapshot of the current OPcache state. Does not modify anything.
+Snapshot of the OPcache state. Changes nothing.
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "enabled": true,
-    "cache_full": false,
-    "restart_pending": false,
-    "memory": {
-      "used_bytes": 45678901,
-      "free_bytes": 102345678,
-      "wasted_bytes": 0,
-      "wasted_percent": 0.0
-    },
-    "statistics": {
-      "cached_scripts": 312,
-      "hits": 1234567,
-      "misses": 890,
-      "hit_rate": 99.93
-    }
+  "enabled": true,
+  "cache_full": false,
+  "restart_pending": false,
+  "memory": {
+    "used_bytes": 45678901,
+    "free_bytes": 102345678,
+    "wasted_bytes": 0,
+    "wasted_percent": 0.0
   },
-  "meta": { "request_id": "...", "duration_ms": 1 }
+  "statistics": {
+    "cached_scripts": 312,
+    "hits": 1234567,
+    "misses": 890,
+    "hit_rate": 99.93
+  }
 }
 ```
 
----
+When OPcache is not loaded or disabled, `data` is only `{"enabled": false, "reason": "..."}`, with the reason `OPcache extension not loaded` or `OPcache is disabled`.
 
-### `POST /canary/cache/opcache/reset?confirm=true`
+### `POST /canary/cache/opcache/reset`
 
-Clears the OPcache script cache. The `confirm=true` query parameter is required to prevent accidental resets.
+Resets OPcache for the PHP pool that serves the request. Every script is compiled again on its next use, so expect slower responses for a short time.
 
 **Query parameters:**
 
-| Param | Required | Value |
+| Name | Required | Value |
 |---|---|---|
 | `confirm` | Yes | `true` |
 
-**Response 200:**
+**Responses:**
+
+| Status | When |
+|---|---|
+| `200` | Reset done; `data.reset` is the result of `opcache_reset()` (`false` when OPcache refused, for example because it is disabled) |
+| `400` | `confirm=true` missing |
+| `503` | OPcache extension not available |
+
+**Example `data`:**
 
 ```json
-{
-  "ok": true,
-  "data": { "reset": true },
-  "meta": { "request_id": "...", "duration_ms": 5 }
-}
+{ "reset": true }
 ```
-
-**Response 400** if `confirm=true` is missing.
-
----
 
 ### `POST /canary/cache/shopware`
 
-Clears all Shopware cache pools (object cache + HTTP cache). `http` is left out when Shopware's HTTP cache (`cache.http`) is not wired.
+Clears Shopware's object cache pool and, when it is wired, the HTTP cache pool (`cache.http`). For a full cache clear, use [`POST /cache/adapters`](#post-canarycacheadapters).
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`.
+
+**Example `data`:**
 
 ```json
-{
-  "ok": true,
-  "data": { "cleared": { "object": true, "http": true } },
-  "meta": { "request_id": "...", "duration_ms": 120 }
-}
+{ "cleared": { "object": true, "http": true } }
 ```
 
----
+`http` is left out when the HTTP cache pool is not wired.
 
 ### `POST /canary/cache/shopware/{pool}`
 
-Clears a single named cache pool.
+Clears one cache pool.
 
 **Path parameters:**
 
-| Param | Values |
+| Name | Values |
 |---|---|
 | `pool` | `object`, `http` |
 
-**Response 200:**
+**Responses:**
+
+| Status | When |
+|---|---|
+| `200` | Pool cleared |
+| `404` | `http` when the HTTP cache pool is not wired (Canary error format). Any other pool name also gets `404`, from Shopware's router |
+
+**Example `data`:**
 
 ```json
-{
-  "ok": true,
-  "data": { "pool": "object", "cleared": true },
-  "meta": { "request_id": "...", "duration_ms": 80 }
-}
+{ "pool": "object", "cleared": true }
 ```
 
-**Response 404** for any other pool name, and for `http` when Shopware's HTTP cache is not wired.
+### `POST /canary/cache/adapters`
 
----
-
-### `POST /canary/cache/adapters?confirm=true`
-
-**Required scope:** `ADMIN` (a `CACHE` token gets `403`).
+**Scope:** `ADMIN` only; a `CACHE` token gets `403`.
 
 Flushes every cache, in this order:
 
 1. `shopware`: Shopware's own cache clear, the same as the admin's **Clear caches** and `bin/console cache:clear`. It clears every Shopware cache pool (object, HTTP and the others), bans everything in the reverse proxy if one is configured, and empties the cache directory.
-2. `opcache`: resets OPcache for the PHP-FPM pool that serves the request.
+2. `opcache`: resets OPcache for the PHP pool that serves the request.
 
-If step 1 fails, step 2 is skipped and the response is `503`. Use it when a partial clear is not enough; expect slower responses while the caches warm up again.
+If step 1 fails, step 2 is skipped. Use this when a partial clear is not enough; expect slower responses while the caches warm up again.
 
 **Query parameters:**
 
-| Param | Required | Value |
+| Name | Required | Value |
 |---|---|---|
 | `confirm` | Yes | `true` |
 
-**Response 200:**
+**Responses:**
+
+| Status | When |
+|---|---|
+| `200` | Caches flushed |
+| `400` | `confirm=true` missing |
+| `403` | Token is not the `ADMIN` token. Checked before `confirm` |
+| `503` | Shopware's caches could not be cleared |
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "flushed": true,
-    "cleared": { "shopware": true, "opcache": true }
-  },
-  "meta": { "request_id": "...", "duration_ms": 850 }
+  "flushed": true,
+  "cleared": { "shopware": true, "opcache": true }
 }
 ```
 
 `opcache` is `false` when OPcache refused the reset, and `null` when OPcache is not available.
 
-**Response 403** if the token is not the `ADMIN` token. **Response 400** if `confirm=true` is missing. The scope is checked first. **Response 503** if Shopware's caches could not be cleared.
-
 ---
 
 ## Deploy endpoints
 
-**Required scope:** `DEPLOY`
+Scope `DEPLOY`, feature group `deploy`, rate-limit group `mutation`.
 
 ### `GET /canary/deploy/pre`
 
-Runs pre-deploy readiness checks. Use this in your CI pipeline **before** deploying. A `"pass": false` result means the shop is not ready to accept a deployment (e.g. queue is too deep, or maintenance mode is already active from another process).
+Pre-deploy checks. Call it in your pipeline **before** deploying; `"pass": false` means the shop is not ready for a deployment. Changes nothing.
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`, also when a check fails: read `data.pass`.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "pass": true,
-    "checks": [
-      { "name": "maintenance_not_active", "pass": true, "detail": { "maintenance_enabled": false, "sales_channel_ids": [] } },
-      { "name": "queue_depth",            "pass": true, "detail": { "depth": 3, "threshold": 100 } },
-      { "name": "failed_messages",        "pass": true, "detail": { "count": 0, "threshold": 0 } }
-    ]
-  },
-  "meta": { "request_id": "...", "duration_ms": 8 }
+  "pass": true,
+  "checks": [
+    { "name": "maintenance_not_active", "pass": true, "detail": { "maintenance_enabled": false, "sales_channel_ids": [] } },
+    { "name": "queue_depth",            "pass": true, "detail": { "depth": 3, "threshold": 100 } },
+    { "name": "failed_messages",        "pass": true, "detail": { "count": 0, "threshold": 0 } }
+  ]
 }
 ```
 
-`maintenance_not_active` fails when any active sales channel is in maintenance, whoever switched it on, or when the sales channels cannot be read. `sales_channel_ids` lists the channels in maintenance.
+| Check | Fails when |
+|---|---|
+| `maintenance_not_active` | Any active sales channel is in maintenance, whoever switched it on (`sales_channel_ids` lists them), or the sales channels cannot be read (`detail.error`) |
+| `queue_depth` | Pending messages exceed `CANARY_DEPLOY_QUEUE_THRESHOLD` (default `100`) |
+| `failed_messages` | Messages in the failure transport exceed `CANARY_DEPLOY_FAILED_THRESHOLD` (default `0`) |
 
-`queue_depth` and `failed_messages` count through Symfony Messenger (any transport that can count: Doctrine, Redis, AMQP; see the metrics endpoint). When a transport cannot be read, both fail, with the reason in `detail.error`; an unknown queue does not count as empty.
+`queue_depth` and `failed_messages` count through Symfony Messenger (any transport that can count: Doctrine, Redis, AMQP). When a transport cannot be read, both fail, with the reason in `detail.error`; an unknown queue does not count as empty. See [Deploy thresholds](configuration.md#deploy-thresholds).
 
-If any registered pre-deploy hook fails, its result appears in `checks` with `"pass": false` and the top-level `"pass"` becomes `false`.
-
----
+Each registered pre-deploy hook adds an entry `{ "name", "pass", "detail" }` to `checks` (`detail.message` when the hook returned one). The top-level `pass` is `true` only when every check passes. See [Deploy hooks](extending/deploy-hooks.md).
 
 ### `POST /canary/deploy/post`
 
-Runs post-deploy steps. Use this in your CI pipeline **after** deploying. Executes in order: OPcache reset, Shopware cache clear, readiness check, then any registered post-deploy hooks.
+Post-deploy steps. Call it in your pipeline **after** deploying. The steps run in this order, all of them even if one fails:
 
-**Response 200:**
+1. `opcache_reset`: resets OPcache. Always passes; `detail` is `{"reset": true}`, or `{"skipped": true, "reason": "..."}` when OPcache is not loaded or not enabled.
+2. `cache_clear`: clears the object cache pool and, when wired, the HTTP cache pool. `detail.pools_cleared` lists them; a pool that failed appears as `"object (failed: <message>)"` and the step fails.
+3. `readiness_check`: runs the health checks of [`/health/ready`](#get-canaryhealthready). Fails when the overall status is `fail`.
+4. Every registered post-deploy hook, `detail.message` when the hook returned one.
+
+**Parameters:** none.
+
+**Responses:** `200`, also when a step fails: read `data.pass`.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "pass": true,
-    "steps": [
-      { "name": "opcache_reset",    "pass": true, "duration_ms": 5,  "detail": {} },
-      { "name": "cache_clear",      "pass": true, "duration_ms": 95, "detail": {} },
-      { "name": "readiness_check",  "pass": true, "duration_ms": 12, "detail": { "status": "pass" } }
-    ]
-  },
-  "meta": { "request_id": "...", "duration_ms": 115 }
+  "pass": true,
+  "steps": [
+    { "name": "opcache_reset",   "pass": true, "duration_ms": 5,  "detail": { "reset": true } },
+    { "name": "cache_clear",     "pass": true, "duration_ms": 95, "detail": { "pools_cleared": ["object", "http"] } },
+    {
+      "name": "readiness_check",
+      "pass": true,
+      "duration_ms": 12,
+      "detail": {
+        "status": "pass",
+        "checks": [ { "name": "database", "status": "pass", "duration_ms": 4 } ]
+      }
+    }
+  ]
 }
 ```
-
----
 
 ### Maintenance mode
 
@@ -373,43 +484,41 @@ Maintenance mode is Shopware's own: the `maintenance` flag and IP allowlist of e
 
 Canary remembers which sales channels it switched on, and their previous IP allowlist. `DELETE` switches off only those channels and restores their allowlists. A sales channel that was already in maintenance before `PUT` (switched on in the admin or the CLI) is left as it is by both `PUT` and `DELETE`.
 
-All three methods return the same state:
+`GET`, `PUT` and `DELETE` all return the current state:
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "enabled": true,
-    "reason": "Scheduled database migration",
-    "sales_channels": [
-      { "id": "0190a1b2c3d4e5f60718293a4b5c6d7e", "name": "Storefront", "active": true,  "maintenance": true,  "managed": true },
-      { "id": "0190a1b2c3d4e5f60718293a4b5c6d7f", "name": "Headless",   "active": true,  "maintenance": true,  "managed": true },
-      { "id": "0190a1b2c3d4e5f60718293a4b5c6d80", "name": "Parked",     "active": false, "maintenance": false, "managed": false }
-    ]
-  },
-  "meta": { "request_id": "...", "duration_ms": 5 }
+  "enabled": true,
+  "reason": "Scheduled database migration",
+  "sales_channels": [
+    { "id": "0190a1b2c3d4e5f60718293a4b5c6d7e", "name": "Storefront", "active": true,  "maintenance": true,  "managed": true },
+    { "id": "0190a1b2c3d4e5f60718293a4b5c6d7f", "name": "Headless",   "active": true,  "maintenance": true,  "managed": true },
+    { "id": "0190a1b2c3d4e5f60718293a4b5c6d80", "name": "Parked",     "active": false, "maintenance": false, "managed": false }
+  ]
 }
 ```
 
 | Field | Meaning |
 |---|---|
 | `enabled` | At least one **active** sales channel is in maintenance, whoever switched it on |
-| `reason` | The reason given to `PUT` (or the default reason setting); `null` when Canary has no sales channel in maintenance. Shopware does not show it to customers |
+| `reason` | The reason Canary keeps with the state; `null` when Canary has no sales channel in maintenance. Shopware does not show it to customers |
+| `sales_channels[].active` | The sales channel is active |
+| `sales_channels[].maintenance` | The sales channel is in maintenance |
 | `sales_channels[].managed` | Canary switched this sales channel on and will switch it off on `DELETE` |
-
----
 
 ### `GET /canary/deploy/maintenance`
 
-Returns the current maintenance state.
+Returns the [maintenance state](#maintenance-mode).
 
----
+**Parameters:** none.
+
+**Responses:** `200`.
 
 ### `PUT /canary/deploy/maintenance`
 
 Switches maintenance on. Calling it again adds sales channels or changes the allowlist; the allowlist restored on `DELETE` stays the one from before the first call.
 
-**Request body** (optional JSON object, every field optional):
+**Request body:** optional JSON object; every field is optional.
 
 ```json
 {
@@ -419,195 +528,194 @@ Switches maintenance on. Calling it again adds sales channels or changes the all
 }
 ```
 
-| Field | Default | Description |
-|---|---|---|
-| `reason` | the **Default Maintenance Reason** setting | Free text, kept with the state |
-| `sales_channel_ids` | every active sales channel | Sales channels to switch on |
-| `ip_allowlist` | each channel's allowlist is left as it is | IP addresses or CIDR ranges that can still use the shop, e.g. your office or the CI runner for smoke tests. Replaces the allowlist of the channels Canary switches on |
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `reason` | string | The reason of an earlier call, else the **Default Maintenance Reason** setting | Free text, kept with the state |
+| `sales_channel_ids` | non-empty list of IDs (32 hex characters) | Every active sales channel | Sales channels to switch on |
+| `ip_allowlist` | list of IP addresses or CIDR ranges | Each channel's allowlist is left as it is | Replaces the allowlist of the channels Canary switches on, for example to let your office or the CI runner (for smoke tests) still use the shop |
 
-**Response 400** if the body is not a JSON object, a field has the wrong type, an IP or CIDR is invalid, or a sales channel ID does not exist. Nothing is changed.
+**Responses:**
 
----
+| Status | When |
+|---|---|
+| `200` | Maintenance switched on; returns the [state](#maintenance-mode) |
+| `400` | Body is not a JSON object, a field has the wrong type, an IP address or CIDR range is invalid, or a sales channel ID does not exist. Nothing is changed |
 
 ### `DELETE /canary/deploy/maintenance`
 
 Switches maintenance off for the sales channels Canary switched on, and restores their IP allowlists. `enabled` in the response stays `true` while a sales channel that Canary did not switch on is still in maintenance; switch that one off in the admin or with `bin/console sales-channel:maintenance:disable`.
 
+**Parameters:** none.
+
+**Responses:** `200`, with the [state](#maintenance-mode).
+
 ---
 
 ## Diagnostics endpoints
 
-**Required scope:** `DIAGNOSTICS`
+Scope `DIAGNOSTICS`, feature group `diagnostics`, rate-limit group `mutation`.
 
 ### `GET /canary/diag/env`
 
-Returns PHP runtime info, Shopware version, and sanitised environment variables. Sensitive values (`TOKEN`, `PASSWORD`, `SECRET`, `KEY`, `DSN`, etc.) are replaced with `[REDACTED]`.
+PHP runtime, Shopware version and environment variables. Only variables with upper-case names (`A-Z`, digits, `_`) are listed. A value is replaced with `[REDACTED]` when its name contains, in any case, `token`, `password`, `pass`, `secret`, `key`, `dsn`, `auth`, `credential`, `private` or `jwt`.
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "php": {
-      "version": "8.4.0",
-      "memory_limit": "256M",
-      "max_execution_time": 30,
-      "extensions": ["opcache", "mbstring", "pdo_mysql", "..."]
-    },
-    "shopware": {
-      "version": "6.6.3.0",
-      "app_env": "prod"
-    },
-    "env": {
-      "APP_ENV": "prod",
-      "DATABASE_URL": "[REDACTED]",
-      "CANARY_TOKEN_MONITORING": "[REDACTED]"
-    }
+  "php": {
+    "version": "8.4.0",
+    "memory_limit": "256M",
+    "max_execution_time": 30,
+    "extensions": ["Core", "date", "pdo_mysql", "Zend OPcache"]
   },
-  "meta": { "request_id": "...", "duration_ms": 3 }
+  "shopware": {
+    "version": "6.6.3.0",
+    "app_env": "prod"
+  },
+  "env": {
+    "APP_ENV": "prod",
+    "DATABASE_URL": "[REDACTED]",
+    "CANARY_TOKEN_MONITORING": "[REDACTED]"
+  }
 }
 ```
-
----
 
 ### `GET /canary/diag/config`
 
-Returns a Shopware system config snapshot for a given namespace, plus built-in validation checks.
+Snapshot of the Shopware system config keys in a namespace, plus the built-in configuration checks. Values are masked by key name like in [`/diag/env`](#get-canarydiagenv).
 
 **Query parameters:**
 
-| Param | Default | Description |
+| Name | Default | Description |
 |---|---|---|
-| `namespace` | `YorvoLabsCanary` | Config key namespace prefix to snapshot |
+| `namespace` | `YorvoLabsCanary` | Returns the keys that start with `<namespace>.` |
 
-**Response 200:**
+**Responses:** `200`. `snapshot` is empty when the config cannot be read.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "namespace": "YorvoLabsCanary",
-    "snapshot": {
-      "YorvoLabsCanary.config.tokenMonitoring": "[REDACTED]",
-      "YorvoLabsCanary.config.allowedCidrs": "10.0.0.0/8"
-    },
-    "validation": [
-      { "name": "app_env",               "pass": true,  "message": "APP_ENV is 'prod'" },
-      { "name": "queue_transport",       "pass": true,  "message": "MESSENGER_TRANSPORT_DSN is set" },
-      { "name": "mailer_transport",      "pass": false, "message": "MAILER_DSN is not set" }
-    ]
+  "namespace": "YorvoLabsCanary",
+  "snapshot": {
+    "YorvoLabsCanary.config.tokenMonitoring": "[REDACTED]",
+    "YorvoLabsCanary.config.allowedCidrs": "10.0.0.0/8"
   },
-  "meta": { "request_id": "...", "duration_ms": 5 }
+  "validation": [
+    { "name": "app_env",          "pass": true, "message": "APP_ENV is prod" },
+    { "name": "queue_transport",  "pass": true, "message": "Async transport configured" },
+    { "name": "mailer_transport", "pass": true, "message": "Mailer transport configured" }
+  ]
 }
 ```
 
----
+`validation[]` has `name`, `pass`, and `message` and `detail` when the check set them. Built-in checks: `app_env`, `queue_transport`, `mailer_transport`, plus any [custom diagnostic checks](extending/diagnostic-checks.md).
 
 ### `GET /canary/diag/logs`
 
-Tails the most recent application log file. Email addresses and IP addresses (IPv4 and IPv6) in log entries are masked to `[EMAIL]` and `[IP]`.
+Tail of the most recently modified `*.log` file in Shopware's log directory. Email addresses become `[EMAIL]`, IPv4 and IPv6 addresses become `[IP]`.
 
 **Query parameters:**
 
-| Param | Default | Range | Description |
-|---|---|---|---|
-| `lines` | `50` | 1–500 | Number of log entries to return |
-| `level` | _(all)_ | `error`, `critical`, `warning`, `notice`, `info`, `debug` | Filter by severity |
+| Name | Default | Description |
+|---|---|---|
+| `lines` | `50` | Number of entries to return, clamped to 1–500 |
+| `level` | _(all)_ | Keep only entries of this level, e.g. `error`, `critical`, `warning`, `notice`, `info`, `debug`. Matched as text: for plain text logs, entries whose line contains the word |
 
-**Response 200:**
+**Responses:**
+
+| Status | When |
+|---|---|
+| `200` | Entries returned |
+| `404` | No log file found |
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "file": "shopware-2025-05-07.log",
-    "format": "json",
-    "lines_returned": 10,
-    "entries": [
-      {
-        "message": "Order placed by [EMAIL]",
-        "level": "info",
-        "level_name": "INFO",
-        "datetime": "2025-05-07T12:34:56+00:00",
-        "context": {}
-      }
-    ]
-  },
-  "meta": { "request_id": "...", "duration_ms": 8 }
+  "file": "prod-2026-05-07.log",
+  "format": "text",
+  "lines_returned": 2,
+  "entries": [
+    "[2026-05-07 12:34:55] app.INFO: Order placed by [EMAIL]",
+    "[2026-05-07 12:34:56] app.ERROR: Request from [IP] failed"
+  ]
 }
 ```
 
-`format` is either `json` (Monolog structured) or `text` (plain log lines).
-
----
+`format` is `json` when the file holds Monolog JSON lines; then each entry is the decoded object (with `message` and string values in `context` masked). Otherwise it is `text` and each entry is a string.
 
 ### `GET /canary/diag/queue`
 
-Returns the message count of every Messenger transport, queue details from the Doctrine transport's `messenger_messages` table, and worker detection status.
+Message counts of every Messenger transport, per-queue details for the Doctrine transport, and worker detection.
 
-`transports` works with every transport that can count messages (Doctrine, Redis, AMQP); a transport that cannot count (e.g. `sync://`) has `null`. When a transport cannot be read, `transports` is `{"error": "..."}`.
+**Parameters:** none.
 
-`failed.count` is the number of messages in the failure transport, counted through Messenger, so it is right with every transport. Only when the Messenger counts cannot be read does it fall back to the `messenger_messages` table. `queues` and `failed.oldest_failed_at` read that table, so they are only filled with the Doctrine transport.
+**Responses:** `200`.
 
-A count that cannot be read is `null` with an `error` field, never `0`: `failed` gets `{"count": null, "oldest_failed_at": null, "error": "..."}`, and a queue in `queues` gets `"depth": null` with an `error`.
-
-**Response 200:**
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "transports": {
-      "pending": 3,
-      "failed": 0,
-      "failure_transport": "failed",
-      "counts": { "async": 3, "failed": 0, "low_priority": 0 }
-    },
-    "queues": [
-      {
-        "name": "async",
-        "depth": 3,
-        "oldest_age_seconds": 45
-      }
-    ],
-    "failed": {
-      "count": 0,
-      "oldest_failed_at": null
-    },
-    "workers": {
-      "detected": true,
-      "note": "Process detection via /proc (Linux only)"
-    }
+  "transports": {
+    "pending": 3,
+    "failed": 0,
+    "failure_transport": "failed",
+    "counts": { "async": 3, "failed": 0, "low_priority": 0 }
   },
-  "meta": { "request_id": "...", "duration_ms": 6 }
+  "queues": [
+    { "name": "default", "depth": 3, "oldest_age_seconds": 45 }
+  ],
+  "failed": {
+    "count": 0,
+    "oldest_failed_at": null
+  },
+  "workers": {
+    "detected": true,
+    "note": "At least one messenger:consume worker process detected"
+  }
 }
 ```
 
----
+| Field | Meaning |
+|---|---|
+| `transports.pending` | Messages in all transports except the failure transport |
+| `transports.failed` | Messages in the failure transport |
+| `transports.failure_transport` | Name of the failure transport, or `null` |
+| `transports.counts` | Count per transport; `null` for a transport that cannot count (e.g. `sync://`). Works with every transport that can count (Doctrine, Redis, AMQP) |
+| `queues[]` | Per queue in the Doctrine `messenger_messages` table: `depth` (messages available and not delivered) and `oldest_age_seconds`. Empty with other transports |
+| `failed.count` | Messages in the failure transport, counted through Messenger; falls back to the `messenger_messages` table only when Messenger cannot count |
+| `failed.oldest_failed_at` | Time of the oldest failed message (ISO 8601), from the `messenger_messages` table, so only with the Doctrine transport; else `null` |
+| `workers.detected` | A `messenger:consume` process was found in `/proc`. Linux only; on other systems always `false` |
+
+A count that cannot be read is `null` with an `error`, never `0`: `transports` becomes `{"error": "..."}`, `failed` gets `"count": null` and an `error`, and a queue in `queues` gets `"depth": null` and an `error`.
 
 ### `GET /canary/diag/plugins`
 
-Lists all installed Shopware plugins.
+All Shopware plugins, installed or not, sorted by name.
 
-**Response 200:**
+**Parameters:** none.
+
+**Responses:** `200`. `plugins` is empty when the plugins cannot be read.
+
+**Example `data`:**
 
 ```json
 {
-  "ok": true,
-  "data": {
-    "plugins": [
-      {
-        "name": "YorvoLabsCanary",
-        "label": "YorvoLabs Canary",
-        "version": "1.0.0",
-        "active": true,
-        "installed_at": "2025-05-01T10:00:00+00:00",
-        "upgrade_version": null
-      }
-    ]
-  },
-  "meta": { "request_id": "...", "duration_ms": 4 }
+  "plugins": [
+    {
+      "name": "YorvoLabsCanary",
+      "version": "1.5.1",
+      "active": true,
+      "installed": true,
+      "upgrade_version": null
+    }
+  ]
 }
 ```
 
@@ -615,21 +723,121 @@ Lists all installed Shopware plugins.
 
 ## Admin UI proxy endpoints
 
-These endpoints are only accessible from inside the Shopware admin panel. They are protected by Shopware's own JWT authentication (`canary:viewer` ACL privilege) rather than a Canary bearer token.
+The Shopware admin calls these routes instead of the endpoints above. They are not under the Canary prefix, and they use Shopware's admin API authentication (an admin JWT) and ACL privileges instead of Canary tokens. Canary's access checks (token, IP allowlist, HTTPS, rate limit, `CANARY_FEATURES`) do not apply to them. Authentication and ACL failures use Shopware's error format. See [Admin UI](admin-ui.md#permissions).
 
-| Method | Path | Description |
+Responses use the standard [success envelope](#success).
+
+| Method | Path | ACL privilege | Returns |
+|---|---|---|---|
+| `GET` | `/api/_action/canary/diag/env` | `canary:viewer` | Same as [`GET /diag/env`](#get-canarydiagenv) |
+| `GET` | `/api/_action/canary/diag/config` | `canary:viewer` | Same as [`GET /diag/config`](#get-canarydiagconfig) (`namespace` supported) |
+| `GET` | `/api/_action/canary/diag/logs` | `canary:viewer` | Same as [`GET /diag/logs`](#get-canarydiaglogs); with `file`, a specific log file (see below) |
+| `GET` | `/api/_action/canary/diag/log-files` | `canary:viewer` | Log files in the log directory |
+| `GET` | `/api/_action/canary/diag/queue` | `canary:viewer` | Same as [`GET /diag/queue`](#get-canarydiagqueue) |
+| `GET` | `/api/_action/canary/diag/plugins` | `canary:viewer` | Same as [`GET /diag/plugins`](#get-canarydiagplugins) |
+| `GET` | `/api/_action/canary/diag/readiness` | `canary:viewer` | The [`/health/ready`](#get-canaryhealthready) body inside `data`, always `200` |
+| `GET` | `/api/_action/canary/diag/metrics` | `canary:viewer` | Same as [`GET /health/metrics`](#get-canaryhealthmetrics) (`hours` supported) |
+| `GET` | `/api/_action/canary/diag/opcache` | `canary:viewer` | Same as [`GET /cache/opcache`](#get-canarycacheopcache) |
+| `POST` | `/api/_action/canary/cache/opcache/reset` | `canary:operator` | Same as [`POST /cache/opcache/reset`](#post-canarycacheopcachereset), without `confirm` |
+| `POST` | `/api/_action/canary/cache/shopware` | `canary:operator` | Same as [`POST /cache/shopware`](#post-canarycacheshopware) |
+| `GET` | `/api/_action/canary/info` | `canary:viewer` | Configuration summary |
+| `GET` | `/api/_action/canary/deploy-hooks` | `canary:viewer` | Registered deploy hooks |
+| `GET` | `/api/_action/canary/rate-limit-stats` | `canary:viewer` | Rate limiter usage |
+| `GET` | `/api/_action/canary/audit` | `canary:viewer` | Tail of the audit log |
+
+### `GET /api/_action/canary/diag/logs` with `file`
+
+| Query parameter | Default | Description |
 |---|---|---|
-| `GET` | `/api/_action/canary/diag/env` | Proxy to `GET /diag/env` |
-| `GET` | `/api/_action/canary/diag/config` | Proxy to `GET /diag/config` |
-| `GET` | `/api/_action/canary/diag/logs` | Proxy to `GET /diag/logs` |
-| `GET` | `/api/_action/canary/diag/queue` | Proxy to `GET /diag/queue` |
-| `GET` | `/api/_action/canary/diag/plugins` | Proxy to `GET /diag/plugins` |
-| `GET` | `/api/_action/canary/cache/opcache` | Proxy to `GET /cache/opcache` |
-| `POST` | `/api/_action/canary/cache/opcache/reset` | Proxy to `POST /cache/opcache/reset` |
-| `POST` | `/api/_action/canary/cache/shopware` | Proxy to `POST /cache/shopware` |
-| `GET` | `/api/_action/canary/info` | Token status + config summary |
-| `GET` | `/api/_action/canary/deploy-hooks` | List registered hooks |
-| `GET` | `/api/_action/canary/rate-limit-stats` | Current rate limit usage |
-| `GET` | `/api/_action/canary/audit` | Tail audit log (`?lines=N`, max 500) |
+| `file` | _(none)_ | Name of a `*.log` file in the log directory (letters, digits, `_`, `-`, `.`) |
+| `lines` | `100` | Last lines to return, clamped to 1–500 |
 
-The admin proxy calls the underlying action methods directly (no HTTP round-trip), so the Canary bearer tokens are **not** required for admin UI access.
+Returns `{ "file", "format": "text", "lines_returned", "entries" }`, with each line masked like in [`/diag/logs`](#get-canarydiaglogs). `400` for an invalid file name, `404` when the file does not exist. Without `file`, the request is the same as `GET /canary/diag/logs`.
+
+### `GET /api/_action/canary/diag/log-files`
+
+```json
+{
+  "files": [
+    { "name": "prod-2026-05-07.log", "size": 52344, "modified": "2026-05-07T12:34:56+00:00" }
+  ]
+}
+```
+
+Newest first.
+
+### `GET /api/_action/canary/info`
+
+```json
+{
+  "app_url": "https://your-shop.example",
+  "route_prefix": "/canary",
+  "tokens": {
+    "monitoring":  { "label": "Monitoring (read-only health & metrics)", "configured": true,  "count": 1 },
+    "cache":       { "label": "Cache management",                        "configured": false, "count": 0 },
+    "diagnostics": { "label": "Diagnostics (env, logs, queue)",          "configured": true,  "count": 2 },
+    "deploy":      { "label": "Deployment lifecycle",                    "configured": true,  "count": 1 },
+    "admin":       { "label": "Admin (all scopes)",                      "configured": true,  "count": 1 }
+  },
+  "rate_limits": { "health": 60, "mutation": 10 },
+  "allowed_cidrs": ["10.0.0.0/8"]
+}
+```
+
+`tokens.<scope>.count` is the number of tokens configured for the scope (more than one during rotation). Token values are never returned.
+
+### `GET /api/_action/canary/deploy-hooks`
+
+```json
+{
+  "hooks": [
+    { "name": "payment_api_reachable", "phase": "pre" }
+  ]
+}
+```
+
+`phase` is `pre` or `post`.
+
+### `GET /api/_action/canary/rate-limit-stats`
+
+Usage of the default file-based rate limiter over the last 60 seconds.
+
+```json
+{
+  "configured": { "health": 60, "mutation": 10 },
+  "active_buckets": 3,
+  "active_buckets_by_group": { "health": 2, "mutation": 1 },
+  "max_buckets_per_group": 10000,
+  "overflow_in_use": [],
+  "total_hits_last_minute": 27,
+  "window_seconds": 60
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `configured` | Limits per minute for the `health` and `mutation` groups |
+| `active_buckets` | Buckets (one per group and client IP) with at least one request in the window |
+| `active_buckets_by_group` | `active_buckets` per group: `health`, `mutation`, and `public` for [public liveness](#get-canaryhealthlive). Groups without active buckets are left out |
+| `max_buckets_per_group` | Bucket cap per group (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`) |
+| `overflow_in_use` | Groups that reached the bucket cap, where requests from new client IPs share one bucket. See [Rate limiting](configuration.md#rate-limiting) |
+| `total_hits_last_minute` | Requests counted in the window, over all buckets |
+| `window_seconds` | Always `60` |
+
+### `GET /api/_action/canary/audit`
+
+| Query parameter | Default | Description |
+|---|---|---|
+| `lines` | `100` | Last lines to return, clamped to 1–500 |
+
+Reads `canary_audit.log` in the log directory or, if that does not exist, the newest `canary_audit-*.log`. `404` when there is no audit log.
+
+```json
+{
+  "file": "canary_audit.log",
+  "lines_returned": 1,
+  "entries": ["<one line of the audit log>"]
+}
+```
+
+Each entry is one raw line of the audit log, in the format of the Monolog handler that writes it, with email and IP addresses masked. The message of each record is `[canary] <METHOD> <path> → HTTP <status>`; its context holds `timestamp`, `ip`, `scope`, `endpoint`, `method`, `status_code`, `duration_ms`, `failure_reason` and `token_fingerprint`. See [Audit logging](authentication.md#audit-logging).

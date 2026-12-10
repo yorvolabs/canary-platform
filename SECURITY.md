@@ -11,7 +11,7 @@ Report them privately through GitHub instead:
 3. Describe the issue. Include as much of the following as you can:
    - the affected package and version (`yorvolabs/canary`, `yorvolabs/canary-bridge-shopware`), and the Shopware version;
    - the relevant configuration (which `CANARY_*` settings are set; never send real tokens);
-   - the request (method, path, headers, body) that gets through, or steps to reproduce;
+   - the request (method, path, headers, body) that gets past the checks, or steps to reproduce;
    - the impact: what a caller reaches that the checks should have refused.
 
 Only the maintainers can see your report.

@@ -1,22 +1,54 @@
 # Configuration
 
-Configuration can be provided via environment variables or, in the Shopware bridge, via the admin UI at **Settings → YorvoLabs Canary**. Admin UI values take precedence over environment variables; leave an admin field empty to use the environment variable (or the built-in default if that is unset too).
+Canary is configured with environment variables. In the Shopware plugin, most settings can also be set in the plugin configuration: in the Shopware administration, open **Extensions → My extensions** and choose **Configure** for YorvoLabs Canary. The fields are stored in `system_config` as `YorvoLabsCanary.config.<admin key>`.
 
-After changing any environment variable, run `bin/console cache:clear`.
+How a value is chosen:
+
+1. A non-empty plugin configuration field wins. It replaces the environment variable; the two are not combined (for tokens, the field's tokens replace the variable's tokens).
+2. Otherwise the environment variable is used.
+3. If both are empty or unset, the built-in default applies.
+
+After changing an environment variable, run `bin/console cache:clear`. For `CANARY_ROUTE_PREFIX` this is required (see [Routing](#routing)).
+
+## All settings
+
+| Env var | Admin key | Default | Section |
+|---|---|---|---|
+| `CANARY_TOKEN_MONITORING` | `tokenMonitoring` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_TOKEN_CACHE` | `tokenCache` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_TOKEN_DIAGNOSTICS` | `tokenDiagnostics` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_TOKEN_DEPLOY` | `tokenDeploy` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_TOKEN_ADMIN` | `tokenAdmin` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_ALLOWED_CIDRS` | `allowedCidrs` | _(empty: all IPs allowed)_ | [Access control](#access-control) |
+| `APP_ENV` | — | `prod` if unset | [HTTPS](#https) |
+| `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | [Rate limiting](#rate-limiting) |
+| `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | [Rate limiting](#rate-limiting) |
+| `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | [Deploy thresholds](#deploy-thresholds) |
+| `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | [Deploy thresholds](#deploy-thresholds) |
+| `CANARY_ROUTE_PREFIX` | — | `canary` | [Routing](#routing) |
+| `CANARY_FEATURES` | — | _(empty: all groups enabled)_ | [Feature flags](#feature-flags) |
+| `CANARY_PUBLIC_LIVENESS` | — | `false` | [Probes](#probes) |
+| — | `maintenanceReason` | _(none)_ | [Maintenance mode](#maintenance-mode) |
+
+A dash means the setting has no admin field (environment only) or no environment variable (admin only).
 
 ---
 
 ## Tokens
 
-| Env var | Admin config key | Description |
+| Env var | Admin key | Grants access to |
 |---|---|---|
-| `CANARY_TOKEN_MONITORING` | `tokenMonitoring` | Token for `/health/*` endpoints |
-| `CANARY_TOKEN_CACHE` | `tokenCache` | Token for `/cache/*` endpoints |
-| `CANARY_TOKEN_DIAGNOSTICS` | `tokenDiagnostics` | Token for `/diag/*` endpoints |
-| `CANARY_TOKEN_DEPLOY` | `tokenDeploy` | Token for `/deploy/*` endpoints |
-| `CANARY_TOKEN_ADMIN` | `tokenAdmin` | Supertoken — satisfies all scope checks |
+| `CANARY_TOKEN_MONITORING` | `tokenMonitoring` | `/health/*` |
+| `CANARY_TOKEN_CACHE` | `tokenCache` | `/cache/*` |
+| `CANARY_TOKEN_DIAGNOSTICS` | `tokenDiagnostics` | `/diag/*` |
+| `CANARY_TOKEN_DEPLOY` | `tokenDeploy` | `/deploy/*` |
+| `CANARY_TOKEN_ADMIN` | `tokenAdmin` | Every endpoint (supertoken) |
 
-All tokens must be at least 64 characters (the check measures length only). Generate them as 32 random bytes, hex-encoded:
+- Configure only the scopes you use. An endpoint whose scope has no token (and no `ADMIN` token is set) answers `503 Service Unavailable`.
+- Every token must be at least 64 characters. A shorter token is a configuration error, not ignored.
+- A setting can hold several tokens, separated by commas; all of them are accepted. Use this to [rotate a token](authentication.md#token-rotation) without downtime. Spaces around each token are ignored. Tokens cannot contain commas (generated tokens never do).
+
+Generate tokens as 32 random bytes, hex-encoded (64 characters):
 
 ```bash
 # Shopware plugin:
@@ -25,134 +57,163 @@ bin/console canary:token:generate <scope>
 php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
 ```
 
-Each setting can hold several tokens, separated by commas; all of them are accepted. Use this to rotate a token without downtime (see [Token rotation](authentication.md#token-rotation)). Tokens must not contain commas, which generated tokens never do.
-
-Only the scopes you need have to be configured. Calling an endpoint whose token is not set returns `503 Service Unavailable`.
+Scopes, the bearer scheme and how tokens are compared are described in [Authentication](authentication.md#token-scopes).
 
 ---
 
 ## Access control
 
-| Env var | Admin config key | Default | Description |
+| Env var | Admin key | Default | Description |
 |---|---|---|---|
-| `CANARY_ALLOWED_CIDRS` | `allowedCidrs` | _(empty — allow all)_ | Comma-separated CIDR ranges allowed to call the API |
-
-Examples:
+| `CANARY_ALLOWED_CIDRS` | `allowedCidrs` | _(empty)_ | Comma-separated IPv4 and IPv6 CIDR ranges allowed to call Canary. Empty allows every IP. |
 
 ```dotenv
 # Single IP
 CANARY_ALLOWED_CIDRS=203.0.113.42/32
 
-# Private network + monitoring SaaS
+# Private networks + a monitoring service + IPv6 localhost
 CANARY_ALLOWED_CIDRS=10.0.0.0/8,172.16.0.0/12,198.51.100.0/24,::1/128
 ```
 
-An empty value disables IP filtering. In production, setting this is strongly recommended.
+Each entry needs a prefix length (`/32` for a single IPv4 address, `/128` for a single IPv6 address). A malformed entry is a configuration error, not skipped. Setting an allowlist is strongly recommended in production.
+
+Behind a reverse proxy or load balancer, Canary sees the client IP only if Symfony trusts the proxy; see [Trusted proxies](authentication.md#trusted-proxies).
+
+---
+
+## HTTPS
+
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `APP_ENV` | — | `prod` if unset | With exactly `prod`, plain HTTP requests are rejected with `403 Forbidden`. Any other value (`dev`, `test`, ...) allows HTTP. |
+
+`APP_ENV` is the application's own environment setting, not a Canary setting; Canary only reads it. See [HTTPS enforcement](authentication.md#https-enforcement).
 
 ---
 
 ## Rate limiting
 
-| Env var | Admin config key | Default | Description |
+| Env var | Admin key | Default | Applies to |
 |---|---|---|---|
-| `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | Max requests per minute for `/health/*` per IP (IPv6: per /64) |
-| `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | Max requests per minute for `/cache/*`, `/diag/*`, `/deploy/*` per IP (IPv6: per /64) |
+| `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | `/health/*` (and [public liveness](#probes)) |
+| `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | `/cache/*`, `/diag/*` and `/deploy/*` |
 
-Each limit must be a whole number of at least 1; an empty value means the default. Any other value (`0`, `abc`) is a configuration error, like a token that is too short.
+Values are requests per minute, counted per client IP (IPv6: per /64 network) and endpoint group, over a sliding 60-second window. Each limit must be a whole number of at least 1; an empty value means the default. Any other value (`0`, `abc`) is a configuration error, like a token that is too short.
 
-When a limit is exceeded, the response is `429 Too Many Requests` with a `Retry-After: <seconds>` header.
+When a limit is reached, Canary answers `429 Too Many Requests` with a `Retry-After: <seconds>` header.
 
-The limit is checked before the token, so every request that passes the IP allowlist counts, including requests with a missing or wrong token. See [Authentication flow](authentication.md#authentication-flow).
+The limit is checked after the IP allowlist and before the token, so every request that passes the allowlist counts, including requests with a missing or wrong token. See [Authentication flow](authentication.md#authentication-flow).
 
-The default rate limiter uses JSON files in `var/canary/rate-limit/` (requires write access), one per endpoint group and client IP. Files without a request in the last two minutes are deleted automatically, so a client that calls once a minute keeps its file. Each group (`/health/*`, the other endpoints, and [public liveness](#probes)) has at most 10,000 files at a time (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument); beyond that, requests from new IPs share one bucket for that group, limited like any other, while callers that already have a bucket keep it. One group reaching its limit does not affect the others. The admin's rate-limit stats show which groups are sharing that bucket. If the directory cannot be written, `/health/*` is still served and the other groups answer `503 Service Unavailable`. For high-traffic deployments, implement a custom `RateLimiterInterface` backed by Redis. See [Extending: New Bridge](extending/new-bridge.md#custom-rate-limiter).
+### Default rate limiter
+
+The Shopware plugin stores the counters as JSON files in `var/canary/rate-limit/` (created if missing; the PHP process needs write access):
+
+- There is one file per endpoint group and client IP. The groups are health, mutation (cache, diagnostics and deploy) and public liveness.
+- Files without a request in the last two minutes are deleted automatically, so a client that calls once a minute keeps its file.
+- Each group has its own cap of 10,000 files (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument). When a group is at its cap, requests from new IPs share one bucket for that group, limited like any other bucket; callers that already have a bucket keep it. One group reaching its cap does not affect the others. The [admin](admin-ui.md#tools) rate-limit stats (`overflow_in_use`) show which groups are sharing that bucket.
+- If the storage cannot be used (the directory or a file cannot be opened, read, written, or locked within two seconds), `/health/*` is still served and the other groups answer `503 Service Unavailable`.
+
+For high-traffic deployments, implement a custom `RateLimiterInterface`, for example backed by Redis. See [Extending: New Bridge](extending/new-bridge.md#custom-rate-limiter).
 
 ---
 
 ## Deploy thresholds
 
-These control when the `GET /deploy/pre` check fails.
-
-| Env var | Admin config key | Default | Description |
+| Env var | Admin key | Default | Description |
 |---|---|---|---|
-| `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | Max queue depth allowed before deployment |
-| `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | Max failed messages allowed before deployment |
+| `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | Highest number of pending messages that still passes |
+| `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | Highest number of failed (dead-letter) messages that still passes |
+
+The thresholds are used in two places:
+
+- `GET /deploy/pre`: the `queue_depth` and `failed_messages` checks fail when a count is above its threshold.
+- `GET /health/ready`: the `message_queue` check reports `warn` (not `fail`) when a count is above its threshold.
+
+Use whole numbers. The values are not validated: a value that is not a number counts as `0`.
 
 ---
 
 ## Routing
 
-| Env var | Admin config key | Default | Description |
+| Env var | Admin key | Default | Description |
 |---|---|---|---|
-| `CANARY_ROUTE_PREFIX` | — (env only) | `canary` | URL prefix for all Canary endpoints |
-
-Examples:
+| `CANARY_ROUTE_PREFIX` | — | `canary` | URL prefix for all Canary endpoints |
 
 | Value | Liveness URL |
 |---|---|
 | `canary` (default) | `/canary/health/live` |
 | `ops` | `/ops/health/live` |
-| _(empty string)_ | `/canary/health/live` (falls back to the default) |
+| _(empty)_ | `/canary/health/live` (falls back to the default) |
 
-Changing the prefix requires `bin/console cache:clear` to regenerate the route table. The Shopware bridge also bakes the prefix into the compiled container (so the storefront's sales-channel lookup skips Canary paths); until the cache is cleared, requests on the new prefix are answered by the storefront instead of Canary.
+Leading slashes and surrounding spaces are removed (`/ops` is the same as `ops`).
+
+Run `bin/console cache:clear` after changing the prefix. The route table is built from it, and the Shopware plugin also compiles it into the container (so that the storefront's sales-channel lookup skips Canary paths). Until the cache is cleared, requests on the new prefix are answered by the storefront instead of Canary.
 
 ---
 
 ## Feature flags
 
-| Env var | Default | Description |
-|---|---|---|
-| `CANARY_FEATURES` | _(empty — all enabled)_ | Comma-separated list of enabled endpoint groups |
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `CANARY_FEATURES` | — | _(empty: all enabled)_ | Comma-separated list of the endpoint groups to enable |
 
-Valid group names: `health`, `cache`, `deploy`, `diagnostics`.
-
-Disabled groups return `404 Not Found` before any other check, not audited, with the same response as a path under the prefix that matches no group, so a caller cannot tell a disabled group from a route that does not exist. Enabled groups still answer `401` to a caller without a token, so this does not hide which groups are enabled.
-
-Examples:
+Group names (lower case): `health`, `cache`, `diagnostics`, `deploy`. Unknown names are ignored, so a list without any valid name disables every group.
 
 ```dotenv
-# Enable only health and diagnostics; disable cache and deploy
+# Only health and diagnostics; cache and deploy are disabled
 CANARY_FEATURES=health,diagnostics
 
-# Enable all (default when empty)
+# All groups (default)
 CANARY_FEATURES=
 ```
+
+A disabled group answers `404 Not Found` before any other check, and the request is not audited. The response is the same as for a path under the prefix that matches no group, so a caller cannot tell a disabled group from a route that does not exist. Enabled groups still answer `401` to a caller without a token, so this does not hide which groups are enabled.
 
 ---
 
 ## Probes
 
-| Env var | Admin config key | Default | Description |
+| Env var | Admin key | Default | Description |
 |---|---|---|---|
-| `CANARY_PUBLIC_LIVENESS` | — (env only) | `false` | `true`: `GET /canary/health/live` answers without token, HTTPS or IP allowlist check |
+| `CANARY_PUBLIC_LIVENESS` | — | `false` | When `true`, `GET`/`HEAD /{prefix}/health/live` answers without token, HTTPS or IP allowlist check |
 
-Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token, and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint. It is still rate limited with the `/health/*` limit, in buckets of its own, so anonymous callers cannot affect the rate limits of allowlisted callers. It returns only `{"status": "alive"}`; anyone who can reach it learns that Canary is installed under this prefix. Successful anonymous calls are not written to the audit log. All other endpoints, `/health/ready` included, keep requiring a token.
+`true`, `1`, `on` and `yes` switch it on; any other value leaves it off.
+
+Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint:
+
+- It returns only `{"status": "alive"}`. Anyone who can reach it learns that Canary is installed under this prefix.
+- It is still rate limited with the `/health/*` limit, in buckets of its own, separate from those of allowlisted callers.
+- Successful anonymous calls are not written to the audit log.
+- Every other endpoint, `/health/ready` included, still requires a token.
 
 In Shopware, `/health/live` also needs the database: Shopware loads its plugins from it, so while the database is unreachable every request gets `500`. See the note on database outages in [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 
-For readiness, run `bin/console canary:health:ready` (an `exec` probe or Docker `HEALTHCHECK`): it runs the readiness checks in-process and exits with `1` when one fails. `--json` prints the result as JSON. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
+For readiness, run `bin/console canary:health:ready` (as an `exec` probe or Docker `HEALTHCHECK`). It runs the readiness checks in-process and exits with `1` when one fails; `--json` prints the result as JSON.
 
 ---
 
 ## Maintenance mode
 
-| Admin config key | Description |
-|---|---|
-| `maintenanceReason` | **Default Maintenance Reason**: the reason recorded when `PUT /deploy/maintenance` has none in its body |
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| — | `maintenanceReason` | _(none)_ | **Default Maintenance Reason**: recorded when `PUT /deploy/maintenance` has no reason in its body and no reason is recorded yet |
 
-Maintenance mode is the `maintenance` flag of each Shopware sales channel (see [API Reference](api-reference.md#maintenance-mode)), so it persists across deploys. Which sales channels Canary switched on, their previous IP allowlists and the reason are kept in `system_config` under `YorvoLabsCanary.state.maintenance`.
+Maintenance mode uses the `maintenance` flag of each Shopware sales channel (see [API Reference](api-reference.md#maintenance-mode)), so it persists across deploys. Canary keeps the sales channels it switched on, their previous IP allowlists and the reason in `system_config` under `YorvoLabsCanary.state.maintenance`.
 
 ---
 
 ## Filesystem requirements
 
-| Path | Purpose | Required by |
+| Path | Purpose | Used by |
 |---|---|---|
-| `var/canary/rate-limit/` | Rate limit sliding-window files | `FileBasedRateLimiter` |
+| `var/canary/rate-limit/` | Rate limit counters | `FileBasedRateLimiter` |
 | `var/log/canary_audit.log` | Audit log | `MonologAuditLogger` |
 
-Both paths are relative to the Shopware project root. The PHP process must have read/write access to both.
+Both paths are relative to the Shopware project root. The PHP process needs read and write access to both.
 
-The plugin registers a plain `stream` handler for the audit channel: one file, `var/log/canary_audit.log`, with **no rotation and no retention limit**. Rotation is configuration you add yourself, either OS-level (`logrotate`) or by overriding the `canary_audit` handler in `config/packages/monolog.yaml`:
+### Audit log rotation
+
+By default the plugin writes the `canary_audit` channel with a plain `stream` handler to one file, `var/log/canary_audit.log`, with **no rotation and no retention limit**. Add rotation yourself, either at OS level (`logrotate`) or by overriding the `canary_audit` handler in `config/packages/monolog.yaml`:
 
 ```yaml
 monolog:
@@ -165,4 +226,4 @@ monolog:
             channels: [canary_audit]
 ```
 
-With `rotating_file`, Monolog writes `canary_audit-YYYY-MM-DD.log`; the admin audit view then shows the newest of these files.
+With `rotating_file`, Monolog writes `canary_audit-YYYY-MM-DD.log`. The admin audit view shows `canary_audit.log` if it exists, otherwise the newest of the dated files. What the audit log contains is described in [Audit logging](authentication.md#audit-logging).

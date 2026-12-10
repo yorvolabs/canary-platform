@@ -4,48 +4,51 @@
 [![Packagist](https://img.shields.io/packagist/v/yorvolabs/canary-bridge-shopware)](https://packagist.org/packages/yorvolabs/canary-bridge-shopware)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Shopware 6.6+ plugin that wires [yorvolabs/canary](https://github.com/yorvolabs/canary) into Shopware — providing secure, auditable HTTP endpoints for health monitoring, cache management, and deployment automation, plus a full admin UI dashboard.
+Shopware 6.6+ plugin for secure, auditable HTTP endpoints for health monitoring, cache management and deployment automation, with a dashboard in the Shopware administration. It is the Shopware integration of [yorvolabs/canary](https://github.com/yorvolabs/canary), which it installs as a dependency.
 
 ## Features
 
-- **Health probes** (`/canary/health/live`, `/canary/health/ready`) — Kubernetes/load balancer ready
-- **Prometheus metrics** (`/canary/health/metrics`) — OPcache, PHP memory, business KPIs (orders, revenue, customers, carts, newsletter, queue)
-- **Cache management** — OPcache reset and Shopware cache pool clearing via API
-- **Deploy lifecycle** — pre-deploy readiness checks, post-deploy verification (OPcache + cache clear + health check), maintenance mode toggle
-- **Diagnostics** — PHP/Shopware runtime info, config validation, log tail (PII-masked), queue depth, plugin list
-- **Admin UI** — full Vue.js dashboard in Shopware Administration (Settings → YorvoLabs Canary) with live health status, Commerce Pulse metrics, log viewer, and tools
-- **Extensible** — add custom health checks, deploy hooks, and diagnostic checks via Symfony service tags
+- **Health probes**: liveness and readiness (database, cache, filesystem, Elasticsearch, message queue) for monitors, load balancers and Kubernetes. Optional token-free liveness for probes that cannot send a token, and a `canary:health:ready` console command for `exec` probes.
+- **Metrics**: JSON or Prometheus text. Health check status and duration, OPcache, PHP memory, queue counts and business figures (orders, revenue, customers, active carts, newsletter sign-ups, products).
+- **Cache management**: OPcache status and reset, clearing Shopware's object and HTTP caches, and a full cache flush.
+- **Deploy lifecycle**: pre-deploy readiness check (no sales channel in maintenance, queue and failed-message thresholds, custom hooks), post-deploy verification (resets OPcache, clears caches, runs the health checks and custom hooks), maintenance mode per sales channel.
+- **Diagnostics**: runtime information, configuration snapshot with secrets masked, configuration checks, log tail with emails and IPs masked, queue depth and workers, plugin list.
+- **Access control**: one token per endpoint group plus an optional admin supertoken, several tokens per scope for rotation, IP allowlist, HTTPS required in production, rate limits, endpoint groups that can be switched off. Requests are written to an audit log (`var/log/canary_audit.log`).
+- **Admin dashboard** at **Settings → YorvoLabs Canary**, with its own role permissions (view, run cache actions).
+- **Extensible**: add health checks, deploy hooks and diagnostic checks as tagged Symfony services.
 
 ## Requirements
 
 - PHP 8.2+
 - Shopware 6.6+
+- Write access for the PHP process to `var/canary/rate-limit/` and `var/log/`
 
 ## Installation
 
 ```bash
 composer require yorvolabs/canary-bridge-shopware
+bin/console plugin:refresh
 bin/console plugin:install --activate YorvoLabsCanary
 bin/console cache:clear
 ```
 
 ## Quick start
 
-**1. Generate tokens** for each scope you need:
+**1. Generate a token** for each scope you need (`monitoring`, `cache`, `deploy`, `diagnostics`, or `admin` for all):
 
 ```bash
 bin/console canary:token:generate monitoring
-bin/console canary:token:generate cache
-bin/console canary:token:generate deploy
 ```
 
-**2. Configure** via environment variables or the admin panel (**Settings → YorvoLabs Canary**):
+It prints a line such as `CANARY_TOKEN_MONITORING=3f9a...` (64 hex characters). The token is not stored: copy it now.
+
+**2. Configure it**, either as an environment variable followed by `bin/console cache:clear`:
 
 ```dotenv
 CANARY_TOKEN_MONITORING=<your-64-char-token>
-CANARY_TOKEN_CACHE=<your-64-char-token>
-CANARY_TOKEN_DEPLOY=<your-64-char-token>
 ```
+
+or in the plugin settings (**Extensions → My extensions → YorvoLabs Canary → Configure**). A value in the plugin settings overrides the environment variable.
 
 **3. Verify:**
 
@@ -58,24 +61,32 @@ curl -H "Authorization: Bearer $CANARY_TOKEN_MONITORING" \
 {"ok": true, "data": {"status": "alive"}, "meta": {"request_id": "canary-...", "duration_ms": 1}}
 ```
 
-## Default endpoints
+With `APP_ENV=prod`, use HTTPS: plain HTTP requests are refused with `403`. [Getting Started](https://github.com/yorvolabs/canary-platform/blob/main/docs/getting-started.md#if-the-request-fails) explains the other error responses.
 
-All endpoints use a configurable prefix (`CANARY_ROUTE_PREFIX`, default: `canary`):
+## Endpoints
+
+All paths start with the route prefix, `canary` by default (`CANARY_ROUTE_PREFIX`). The `ADMIN` token works for every endpoint.
 
 | Method | Path | Scope | Description |
 |---|---|---|---|
 | GET | `/canary/health/live` | MONITORING (none with `CANARY_PUBLIC_LIVENESS=true`) | Liveness probe |
-| GET | `/canary/health/ready` | MONITORING | Readiness probe (all health checks) |
-| GET | `/canary/health/metrics` | MONITORING | Prometheus/JSON metrics |
+| GET | `/canary/health/ready` | MONITORING | Readiness probe: all health checks |
+| GET | `/canary/health/metrics` | MONITORING | Metrics, JSON or Prometheus (`Accept: text/plain`) |
 | GET | `/canary/cache/opcache` | CACHE | OPcache status |
 | POST | `/canary/cache/opcache/reset?confirm=true` | CACHE | Reset OPcache |
-| POST | `/canary/cache/shopware` | CACHE | Clear all Shopware cache pools |
+| POST | `/canary/cache/shopware` | CACHE | Clear the object cache and, if configured, the HTTP cache |
+| POST | `/canary/cache/shopware/{pool}` | CACHE | Clear one pool: `object` or `http` |
+| POST | `/canary/cache/adapters?confirm=true` | ADMIN | Full flush: Shopware's cache clear, then OPcache |
 | GET | `/canary/deploy/pre` | DEPLOY | Pre-deploy readiness check |
 | POST | `/canary/deploy/post` | DEPLOY | Post-deploy verification |
-| PUT/DELETE | `/canary/deploy/maintenance` | DEPLOY | Toggle maintenance mode |
-| GET | `/canary/diag/env` | DIAGNOSTICS | PHP/Shopware runtime info |
-| GET | `/canary/diag/logs` | DIAGNOSTICS | Tailed application logs |
-| GET | `/canary/diag/queue` | DIAGNOSTICS | Queue depth + failed messages |
+| GET / PUT / DELETE | `/canary/deploy/maintenance` | DEPLOY | Maintenance mode: status / enable / disable |
+| GET | `/canary/diag/env` | DIAGNOSTICS | PHP and Shopware runtime information |
+| GET | `/canary/diag/config` | DIAGNOSTICS | Configuration snapshot and configuration checks |
+| GET | `/canary/diag/logs` | DIAGNOSTICS | Tail of the newest log file |
+| GET | `/canary/diag/queue` | DIAGNOSTICS | Queue depth, failed messages, workers |
+| GET | `/canary/diag/plugins` | DIAGNOSTICS | Plugin list with available updates |
+
+Console commands: `canary:token:generate <scope>` and `canary:health:ready [--json]`.
 
 ## Documentation
 
@@ -83,17 +94,21 @@ Full documentation: [github.com/yorvolabs/canary-platform/tree/main/docs](https:
 
 | Page | Description |
 |---|---|
-| [Getting Started](https://github.com/yorvolabs/canary-platform/blob/main/docs/getting-started.md) | Install, configure, first request |
-| [API Reference](https://github.com/yorvolabs/canary-platform/blob/main/docs/api-reference.md) | All endpoints, full request/response shapes |
-| [Authentication](https://github.com/yorvolabs/canary-platform/blob/main/docs/authentication.md) | Token scopes, IP allowlist, security model |
-| [Configuration](https://github.com/yorvolabs/canary-platform/blob/main/docs/configuration.md) | All environment variables and admin config fields |
-| [Admin UI](https://github.com/yorvolabs/canary-platform/blob/main/docs/admin-ui.md) | Admin panel walkthrough |
+| [Getting Started](https://github.com/yorvolabs/canary-platform/blob/main/docs/getting-started.md) | Install, tokens, first request, troubleshooting |
+| [API Reference](https://github.com/yorvolabs/canary-platform/blob/main/docs/api-reference.md) | All endpoints with full request and response shapes |
+| [Configuration](https://github.com/yorvolabs/canary-platform/blob/main/docs/configuration.md) | All environment variables and plugin settings |
+| [Authentication](https://github.com/yorvolabs/canary-platform/blob/main/docs/authentication.md) | Token scopes, IP allowlist, HTTPS, audit log, rotation |
+| [Admin UI](https://github.com/yorvolabs/canary-platform/blob/main/docs/admin-ui.md) | The admin dashboard and its permissions |
 | [Extending: Health Checks](https://github.com/yorvolabs/canary-platform/blob/main/docs/extending/health-checks.md) | Custom health checks |
-| [Extending: Deploy Hooks](https://github.com/yorvolabs/canary-platform/blob/main/docs/extending/deploy-hooks.md) | Custom pre/post-deploy hooks |
+| [Extending: Deploy Hooks](https://github.com/yorvolabs/canary-platform/blob/main/docs/extending/deploy-hooks.md) | Custom pre- and post-deploy hooks |
 | [Extending: Diagnostic Checks](https://github.com/yorvolabs/canary-platform/blob/main/docs/extending/diagnostic-checks.md) | Custom diagnostic checks |
 | [Deployment Checklist](https://github.com/yorvolabs/canary-platform/blob/main/docs/deployment/checklist.md) | Pre-production checklist |
-| [CI/CD Integration](https://github.com/yorvolabs/canary-platform/blob/main/docs/deployment/ci-cd.md) | GitHub Actions, GitLab CI, Kubernetes examples |
+| [CI/CD Integration](https://github.com/yorvolabs/canary-platform/blob/main/docs/deployment/ci-cd.md) | GitHub Actions, GitLab CI, Bitbucket Pipelines, Kubernetes examples |
+
+## Security
+
+Report vulnerabilities privately; see the [security policy](https://github.com/yorvolabs/canary-platform/blob/main/SECURITY.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

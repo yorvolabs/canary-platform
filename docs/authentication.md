@@ -1,12 +1,14 @@
 # Authentication
 
-## Overview
+Every Canary endpoint requires a bearer token. Each token has a scope that grants access to one endpoint group; the `ADMIN` token grants access to all of them. Before the token is checked, each request also has to pass the HTTPS requirement (in production), the IP allowlist and the rate limit.
 
-Every Canary endpoint requires a Bearer token in the `Authorization` header. The one exception is opt-in: with `CANARY_PUBLIC_LIVENESS=true`, `GET`/`HEAD /{prefix}/health/live` answers without a token (see [Public liveness](#public-liveness)). Tokens are scoped: each scope grants access to exactly one group of endpoints. There is no token hierarchy except for the `ADMIN` supertoken, which satisfies all scope checks.
+The one opt-in exception is [public liveness](#public-liveness): with `CANARY_PUBLIC_LIVENESS=true`, `GET`/`HEAD /{prefix}/health/live` answers without a token.
+
+All settings mentioned here are listed in [Configuration](configuration.md).
 
 ## Token scopes
 
-| Scope | Env var | Endpoints covered | Mutates state? |
+| Scope | Env var | Endpoints | Changes state? |
 |---|---|---|---|
 | `MONITORING` | `CANARY_TOKEN_MONITORING` | `/health/*` | No |
 | `CACHE` | `CANARY_TOKEN_CACHE` | `/cache/*` | Yes |
@@ -14,29 +16,29 @@ Every Canary endpoint requires a Bearer token in the `Authorization` header. The
 | `DEPLOY` | `CANARY_TOKEN_DEPLOY` | `/deploy/*` | Yes |
 | `ADMIN` | `CANARY_TOKEN_ADMIN` | All of the above | Yes |
 
-Scopes are **not hierarchical**: a CACHE token cannot call `/diag/*` and vice-versa. Only `ADMIN` crosses scope boundaries.
+Scopes are not hierarchical: a `CACHE` token cannot call `/diag/*`, and the other way round. Only `ADMIN` crosses scope boundaries. One endpoint requires `ADMIN` itself: `POST /cache/adapters` answers `403` to a `CACHE` token (see [API Reference](api-reference.md#cache-endpoints)).
 
 ## Bearer scheme
 
-Include the token in every request:
+Send the token in the `Authorization` header of every request:
 
 ```
 Authorization: Bearer <token>
 ```
 
-There is no fallback to query parameters or cookies. This is intentional — it prevents tokens from appearing in server access logs or browser history.
+The header must start with exactly `Bearer ` (capital B, one space). There is no fallback to query parameters or cookies, so tokens do not end up in access logs or browser history.
 
 ## Token requirements
 
-- Minimum length: **64 characters**. The check measures length only; generate tokens as 32 random bytes, hex-encoded (commands below), so that they are also random
-- Comparison uses `hash_equals()` over SHA-256 digests and checks every configured token, designed to avoid timing differences (not measured)
-- Tokens are stored as plain strings in env vars or Shopware's `system_config` table
-- A setting can hold several tokens, comma-separated (for rotation); every one of them is accepted for its scope
+- At least **64 characters**. The check measures length only, so generate tokens randomly: 32 random bytes, hex-encoded (commands below).
+- A setting can hold several tokens, comma-separated (for [rotation](#token-rotation)); each of them is accepted for its scope.
+- Tokens are stored as plain strings, in environment variables or in Shopware's `system_config` table.
+- Canary compares the presented token with every configured token, using `hash_equals()` over SHA-256 digests and without stopping at the first match. This is designed to avoid timing differences; it has not been measured.
 
-Generate tokens with:
+Generate a token with:
 
 ```bash
-# Shopware plugin:
+# Shopware plugin (also prints the token's fingerprint):
 bin/console canary:token:generate <scope>
 # any shell:
 php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
@@ -44,103 +46,150 @@ php -r "echo bin2hex(random_bytes(32)) . PHP_EOL;"
 
 ## Authentication flow
 
-Every request under the Canary route prefix passes through `RequestGuardSubscriber` (a Symfony `kernel.request` subscriber at priority 256). It runs the checks below in this order; the first check that fails decides the response.
+Every main request whose path starts with `/{prefix}/` passes through `RequestGuardSubscriber`, a Symfony `kernel.request` subscriber at priority 256. It runs these checks in order; the first one that fails decides the response.
 
 | # | Check | Fails when | Response |
 |---|---|---|---|
-| 1 | **Route group** | The path matches no endpoint group (`/health/`, `/cache/`, `/diag/`, `/deploy/`), or its group is disabled via `CANARY_FEATURES` | `404 Not Found` (not audited; both cases give the same response) |
-| 2 | **HTTPS** | `APP_ENV=prod` and the request is not secure | `403 Forbidden` |
+| 1 | **Route group** | The path matches no endpoint group (`/health/`, `/cache/`, `/diag/`, `/deploy/`), or its group is disabled in `CANARY_FEATURES` | `404 Not Found` (same response for both; not audited) |
+| 2 | **HTTPS** | `APP_ENV` is `prod` and the request is not secure | `403 Forbidden` |
 | 3 | **IP allowlist** | `CANARY_ALLOWED_CIDRS` is set and the client IP is not in it | `403 Forbidden` |
-| 4 | **Rate limit** | The client IP (IPv6: its /64) has used up the limit for the endpoint group | `429 Too Many Requests` with `Retry-After` |
-|   |  | The rate limiter cannot read or write its state | `/health/*`: allowed; other groups: `503 Service Unavailable` |
-| 5 | **Token** | No `Authorization: Bearer` header, or an empty value | `401 Unauthorized` |
-|   |  | Neither the scope's token nor the `ADMIN` token is configured | `503 Service Unavailable` |
+| 4 | **Rate limit** | The client IP (IPv6: its /64) has used up the limit of the endpoint group | `429 Too Many Requests` with `Retry-After` |
+|   |  | The rate limiter cannot use its storage | `/health/*`: allowed; other groups: `503 Service Unavailable` |
+| 5 | **Token** | No `Authorization: Bearer` header, or an empty token | `401 Unauthorized` |
+|   |  | Neither a token for the scope nor an `ADMIN` token is configured | `503 Service Unavailable` |
 |   |  | The token matches no configured token | `401 Unauthorized` |
 |   |  | The token matches a configured token whose scope does not cover the endpoint | `403 Forbidden` |
 
-Requests that pass all checks proceed to the controller.
+Every `401` carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3).
 
-Passing the guard does not mean `200`: the controller decides the status. For example, `/health/ready` answers `503` when a health check fails.
+A request that passes all checks goes to the controller, which decides the status. Passing the guard does not mean `200`: for example, `/health/ready` answers `503` when a health check fails.
+
+Points worth knowing:
+
+- **Failed attempts count toward the rate limit.** The rate limit runs before the token check, so every request that passes the allowlist uses one request of the limit for its group and IP, whether its token is right or wrong. Once an IP gets `429`, all its requests in that group are refused until the window frees up, whatever the token.
+- **The allowlist runs before the rate limit.** Requests from IPs outside the allowlist are refused without touching the rate limiter: they create or update no rate-limit state. Public liveness is the one exception (see below).
+- **What the `404` does and does not hide.** A disabled group and a path that matches no group get the same `404`, so a caller cannot tell them apart, and code in a disabled group is never reached. It does not hide which groups are enabled (an enabled group answers `401` without a token), nor that Canary is installed: the `404` is Canary's own JSON error with `X-Canary-RequestId`, not the host application's error page.
+- **`ADMIN` satisfies every scope.** All other scopes are matched exactly.
 
 ### Public liveness
 
-With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist. Checks 1 and 4 still apply, so it is still rate limited, with the `/health/*` limit but in buckets of its own (and, as `/health/*`, allowed if the rate limiter is unavailable). Passed public liveness requests are not audited. See [Configuration](configuration.md#probes).
+With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist.
 
-Every `401` carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3).
-
-**What the `404` hides.** A path under the prefix that matches no endpoint group and a path in a disabled group get the same `404` (same body shape and headers), so a caller cannot tell a disabled group from a route that does not exist. It does not hide which groups are enabled: an enabled group answers `401` to a caller without a token. The group names are listed in these docs anyway; the main purpose of check 1 is that code in a disabled group is never reached. The `404` is Canary's own JSON error with `X-Canary-RequestId`, not the host application's `404` page: it does not hide that Canary is installed under the prefix, which the guard's other refusals and Canary's own endpoint responses show anyway.
-
-**Failed attempts count toward the rate limit.** The rate limit (check 4) runs before the token check, so every request that gets past the allowlist uses up one request from the limit for its endpoint group and IP, whether its token is right or wrong. Repeated wrong tokens from one IP end in `429`, and after that the same IP is limited for every token, including correct ones, until the window frees up.
-
-**Why the allowlist comes before the rate limit.** Requests from IPs outside the allowlist are rejected before the rate limiter runs, so they never create or update rate-limit state (with the default `FileBasedRateLimiter`, a file per bucket). The one exception is [public liveness](#public-liveness), when enabled: it skips the allowlist and has rate-limit buckets of its own, with their own cap, separate from the buckets of allowlisted callers. Blocked IPs cannot reach the token check whatever their request rate.
-
-**The `ADMIN` exception.** Scopes are matched exactly, with one exception: the `ADMIN` token satisfies every scope (`TokenScope::satisfies()`). Check 5 compares the presented token against every configured token (constant-time, over SHA-256 digests, without stopping at the first match) and only then picks the result.
+Checks 1 and 4 still apply. It is rate limited with the `/health/*` limit, in buckets of its own, separate from those of allowlisted callers; like `/health/*`, it is allowed if the rate limiter cannot use its storage. Passed public liveness requests are not audited. See [Configuration: Probes](configuration.md#probes).
 
 ### Audit coverage
 
-One audit record is written for every main request that passes check 1:
+Every main request that passes check 1 produces exactly one audit record:
 
-- Rejected requests are recorded when the guard rejects them, with the guard's status code. A `429` record has `scope: null`, because the token has not been checked yet.
-- Requests that pass every check are recorded on `kernel.response`, with the status code of the response actually sent: the controller's status, or the error response's status if the controller threw.
+- A refused request is recorded when the guard refuses it, with the guard's status code. Its `scope` is `null`, because no token has been accepted.
+- A request that passes every check is recorded on `kernel.response`, with the status of the response actually sent: the controller's status, or the error response's status if the controller threw.
 
 Not audited:
 
-- `404`s from check 1: paths that match no endpoint group and paths in a disabled group.
-- Sub-requests. The guard only inspects main requests; a sub-request is neither checked nor recorded.
+- `404`s from check 1 (paths that match no group and paths in a disabled group).
+- Passed [public liveness](#public-liveness) requests.
+- Sub-requests: the guard only inspects main requests, so a sub-request is neither checked nor recorded.
 - A passed request for which the kernel never dispatches `kernel.response`, for example after a fatal PHP error.
 
 ## IP allowlist
 
-Set `CANARY_ALLOWED_CIDRS` to a comma-separated list of CIDR ranges to restrict access by IP:
+Set `CANARY_ALLOWED_CIDRS` (admin key `allowedCidrs`) to a comma-separated list of CIDR ranges:
 
 ```dotenv
 CANARY_ALLOWED_CIDRS=10.0.0.0/8,172.16.0.0/12,::1/128
 ```
 
-Both IPv4 and IPv6 ranges are supported. An empty value (the default) disables IP filtering and allows requests from any IP.
+- IPv4 and IPv6 ranges are supported. Each entry needs a prefix length; a malformed entry is a configuration error.
+- An empty value (the default) allows every IP.
+- In production, set it to the egress ranges of your monitoring and CI systems. Token authentication alone is acceptable where IP addresses are unreliable (for example some shared hosting), but the allowlist adds a second layer.
 
-**Production recommendation:** Always set `CANARY_ALLOWED_CIDRS` to your monitoring infrastructure's egress ranges. Relying solely on token authentication is acceptable for shared hosting where IP context is unreliable, but defense-in-depth is preferable.
+## Trusted proxies
+
+Canary takes the client IP and the HTTPS state from Symfony's `Request::getClientIp()` and `Request::isSecure()`. Behind a reverse proxy, load balancer or CDN, Symfony uses the `X-Forwarded-*` headers only if the proxy is configured as trusted (`framework.trusted_proxies` and `framework.trusted_headers`; see the Symfony documentation on running behind a load balancer or reverse proxy).
+
+If the proxy is not trusted:
+
+- The client IP is the proxy's IP. The IP allowlist and the rate limit then apply to the proxy, so all clients share its allowlist entry and its rate-limit bucket.
+- A request that reached the proxy over HTTPS but is forwarded over plain HTTP counts as not secure, and is refused with `403` when `APP_ENV` is `prod`.
+
+Trust only the proxies you run: a trusted proxy's `X-Forwarded-For` header decides the client IP that Canary checks.
+
+## HTTPS enforcement
+
+When `APP_ENV` is `prod` (or unset), any request that is not HTTPS is refused with `403 Forbidden` before the token is checked, so bearer tokens are not sent in plain text. Public liveness is the only exception.
+
+With any other `APP_ENV` value (`dev`, `test`, ...), HTTP is allowed, which is useful for local development. **Do not run a production server with an `APP_ENV` other than `prod`.**
+
+## Rate limiting
+
+Rate limits apply per client IP (IPv6: per /64 network) and endpoint group, over a sliding 60-second window:
+
+| Group | Endpoints | Setting | Default |
+|---|---|---|---|
+| health | `/health/*` | `CANARY_RATE_LIMIT_HEALTH` | 60 per minute |
+| mutation | `/cache/*`, `/diag/*`, `/deploy/*` | `CANARY_RATE_LIMIT_MUTATION` | 10 per minute |
+| public liveness | `/health/live` without token | `CANARY_RATE_LIMIT_HEALTH` | 60 per minute |
+
+A refused request gets `429` with `Retry-After: <seconds>`. Storage, cleanup and the per-group bucket cap of the default rate limiter are described in [Configuration: Rate limiting](configuration.md#rate-limiting).
 
 ## Security headers
 
-Every Canary response includes these headers:
+Every response Canary builds (guard refusals and endpoint responses) includes:
 
 ```
-X-Canary-RequestId: canary-<uuid>
+X-Canary-RequestId: canary-<16 hex characters>
 X-Content-Type-Options: nosniff
 Cache-Control: no-store, private
 ```
 
-## HTTPS enforcement
-
-When `APP_ENV=prod`, any non-HTTPS request is rejected with `403 Forbidden` before the token is even checked. This prevents bearer tokens from being transmitted in plaintext.
-
-In non-production environments (`APP_ENV=dev`, `APP_ENV=test`, etc.) HTTP is allowed, which is useful for local development. **Do not set `APP_ENV=dev` on a production server.**
+JSON responses also carry the request ID in the body (`meta.request_id`).
 
 ## Audit logging
 
-Requests are written to the `canary_audit` Monolog channel; see [Audit coverage](#audit-coverage) for exactly which. The plugin's default handler writes to `var/log/canary_audit.log`. Each entry includes:
+Requests are written to the `canary_audit` Monolog channel; [Audit coverage](#audit-coverage) lists which ones. The Shopware plugin writes this channel to `var/log/canary_audit.log` (no rotation by default; see [Audit log rotation](configuration.md#audit-log-rotation)).
 
-- Timestamp
-- Client IP
-- Scope that authenticated the request (`null` for rejected requests)
-- Endpoint path and HTTP method
-- Response status code (for passed requests, the status the controller returned)
-- Duration in milliseconds
-- Failure reason (if applicable)
-- Token fingerprint (`token_fingerprint`): the first 12 hex characters of the SHA-256 hash of the token that authenticated the request (`null` for rejected requests). It identifies the token without revealing it; `bin/console canary:token:generate` prints it for a new token
+Each entry has a message such as `[canary] GET /canary/health/ready → HTTP 200` and these fields:
 
-Sensitive values (tokens, passwords) are never written to the audit log.
+| Field | Content |
+|---|---|
+| `timestamp` | Time of the request (ISO 8601) |
+| `ip` | Client IP |
+| `scope` | Scope of the token that authenticated the request; `null` for refused requests |
+| `endpoint` | Request path |
+| `method` | HTTP method |
+| `status_code` | Response status; for passed requests, the status actually sent |
+| `duration_ms` | Duration in milliseconds |
+| `failure_reason` | Why the guard refused the request (see below); `null` for passed requests |
+| `token_fingerprint` | First 12 hex characters of the SHA-256 hash of the token that authenticated the request; `null` for refused requests |
+
+The fingerprint identifies a token without revealing it; `bin/console canary:token:generate` prints it for a new token. Tokens themselves are never written to the audit log.
+
+Failure reasons:
+
+| `failure_reason` | Status | Meaning |
+|---|---|---|
+| `https_required` | `403` | Plain HTTP with `APP_ENV=prod` |
+| `ip_not_allowed` | `403` | Client IP not in `CANARY_ALLOWED_CIDRS` |
+| `rate_limited` | `429` | Rate limit reached |
+| `rate_limit_unavailable` | `503` | Rate limiter storage unusable (not for `/health/*`) |
+| `token_missing` | `401` | No `Authorization: Bearer` header, or an empty token |
+| `token_not_configured` | `503` | No token configured for the scope, and no `ADMIN` token |
+| `token_invalid` | `401` | Token matches no configured token |
+| `scope_insufficient` | `403` | Token is valid but its scope does not cover the endpoint |
 
 ## Token rotation
 
-A token setting accepts several tokens, comma-separated, so you can rotate without downtime:
+Because a token setting accepts several comma-separated tokens, you can rotate without downtime:
 
 1. Generate a new token: `bin/console canary:token:generate <scope>`. Note the fingerprint it prints.
-2. Add it in front of the old one, e.g. `CANARY_TOKEN_DEPLOY=<new>,<old>` (or the same in the admin field), and deploy. Both tokens work now.
+2. Add it in front of the old one, for example `CANARY_TOKEN_DEPLOY=<new>,<old>` (or the same in the admin field), and deploy. Both tokens work now.
 3. Switch every client (CI secrets, monitoring) to the new token.
-4. Watch the audit log: once no request shows the old token's `token_fingerprint` any more, remove the old token from the setting and deploy again.
+4. Watch the audit log. Once no request shows the old token's `token_fingerprint` any more, remove the old token from the setting and deploy again.
 
-To find the fingerprint of a token already in use: `php -r 'echo substr(hash("sha256", $argv[1]), 0, 12), PHP_EOL;' <token>`.
+To get the fingerprint of a token already in use:
 
-If a token leaked, skip the overlap: replace it, so the old token stops working with the next deploy.
+```bash
+php -r 'echo substr(hash("sha256", $argv[1]), 0, 12), PHP_EOL;' <token>
+```
+
+If a token has leaked, skip the overlap: replace it, so the old token stops working with the next deploy.

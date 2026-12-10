@@ -1,145 +1,113 @@
 # Deployment Checklist
 
-Use this checklist before deploying YorvoLabs Canary to a production environment.
+Work through this list before you run YorvoLabs Canary (Shopware plugin) in production. Each section links to the page with the details.
 
----
+## 1. Server
 
-## Prerequisites
+- [ ] PHP 8.2 or later, Shopware 6.6 or later
+- [ ] `APP_ENV=prod`. Canary then refuses plain HTTP with `403`
+- [ ] The PHP process can write to `var/canary/rate-limit/` (rate limiter) and `var/log/` (audit log); see [Configuration](../configuration.md#filesystem-requirements)
+- [ ] If TLS ends at a load balancer or reverse proxy: Symfony's trusted proxies are configured, so that requests count as HTTPS and Canary sees the real client IP (the IP allowlist and the rate limit use it)
 
-- [ ] PHP 8.2+ is installed on the target server
-- [ ] Shopware 6.6+ is installed and configured
-- [ ] `var/canary/rate-limit/` is writable by the PHP process
-- [ ] `var/log/` is writable by the PHP process (for audit log)
-- [ ] `APP_ENV=prod` is set in your environment
+## 2. Tokens
 
----
-
-## Token generation
-
-Generate a unique token for each scope you intend to use:
+Generate one token per scope you use:
 
 ```bash
 bin/console canary:token:generate monitoring
 bin/console canary:token:generate cache
 bin/console canary:token:generate diagnostics
 bin/console canary:token:generate deploy
-bin/console canary:token:generate admin    # optional — only if you need a supertoken
+bin/console canary:token:generate admin    # optional supertoken: covers every scope
 ```
 
-- [ ] All required tokens generated
-- [ ] Tokens stored in your secret manager (AWS Secrets Manager, Vault, Doppler, etc.)
-- [ ] Tokens **not** committed to version control
+- [ ] Tokens kept in your secret store and CI secrets, never in version control
+- [ ] Each client gets only the scope it needs: monitoring gets `monitoring`, the deploy pipeline gets `deploy`
 
----
+Tokens must be at least 64 characters; Canary rejects shorter ones as a configuration error. See [Authentication](../authentication.md#token-scopes) for what each scope covers.
 
-## Environment configuration
+## 3. Configuration
 
-Set the following in your production environment (or via Shopware admin):
+Set environment variables, or the plugin settings (**Extensions → My extensions → YorvoLabs Canary → Configure**), which override them. The prefix, `CANARY_FEATURES` and `CANARY_PUBLIC_LIVENESS` exist only as environment variables. All settings and defaults: [Configuration](../configuration.md).
 
 ```dotenv
-# Required: at minimum the scopes you will use
-CANARY_TOKEN_MONITORING=<64-char hex>
-CANARY_TOKEN_CACHE=<64-char hex>
-CANARY_TOKEN_DIAGNOSTICS=<64-char hex>
-CANARY_TOKEN_DEPLOY=<64-char hex>
+# Tokens for the scopes you use
+CANARY_TOKEN_MONITORING=<64 hex characters>
+CANARY_TOKEN_DEPLOY=<64 hex characters>
 
-# Recommended: restrict by IP
-CANARY_ALLOWED_CIDRS=10.0.0.0/8,<monitoring-egress-cidr>
+# Recommended: only these IP ranges may call Canary
+CANARY_ALLOWED_CIDRS=10.0.0.0/8,<monitoring and CI egress ranges>
 
-# Optional: change URL prefix
+# Optional: enable only the endpoint groups you use (default: all)
+CANARY_FEATURES=health,deploy
+
+# Optional: liveness without token, for Kubernetes or load balancer probes
+CANARY_PUBLIC_LIVENESS=true
+
+# Optional, defaults shown
 CANARY_ROUTE_PREFIX=canary
-
-# Optional: tune rate limits
 CANARY_RATE_LIMIT_HEALTH=60
 CANARY_RATE_LIMIT_MUTATION=10
-
-# Optional: tune deploy thresholds
 CANARY_DEPLOY_QUEUE_THRESHOLD=100
 CANARY_DEPLOY_FAILED_THRESHOLD=0
 ```
 
-- [ ] Env vars set and verified
-- [ ] `bin/console cache:clear` run after setting env vars
+- [ ] `CANARY_ALLOWED_CIDRS` set, or left empty on purpose
+- [ ] The CI runner's egress IP is in `CANARY_ALLOWED_CIDRS`, if you set it
+- [ ] `bin/console cache:clear` run after changing environment variables
 
----
+## 4. Smoke tests
 
-## Smoke tests
-
-Run these manually or in your deploy pipeline after the first deployment:
+Run these after the first deployment:
 
 ```bash
-export BASE=https://your-shop.com
-export MONITORING_TOKEN=<your monitoring token>
-export DEPLOY_TOKEN=<your deploy token>
+BASE=https://your-shop.example/canary
+MONITORING_TOKEN=<monitoring token>
+DEPLOY_TOKEN=<deploy token>
 
-# Liveness
-curl -sf -H "Authorization: Bearer $MONITORING_TOKEN" $BASE/canary/health/live
+# Liveness and readiness: expect 200
+curl -fsS -H "Authorization: Bearer $MONITORING_TOKEN" "$BASE/health/live"
+curl -fsS -H "Authorization: Bearer $MONITORING_TOKEN" "$BASE/health/ready"
 
-# Readiness
-curl -sf -H "Authorization: Bearer $MONITORING_TOKEN" $BASE/canary/health/ready
+# Metrics as JSON, then in Prometheus format
+curl -fsS -H "Authorization: Bearer $MONITORING_TOKEN" "$BASE/health/metrics?hours=1"
+curl -fsS -H "Authorization: Bearer $MONITORING_TOKEN" -H "Accept: text/plain" "$BASE/health/metrics"
 
-# Metrics (JSON)
-curl -sf -H "Authorization: Bearer $MONITORING_TOKEN" "$BASE/canary/health/metrics?hours=1"
+# Pre-deploy check: expect "pass": true
+curl -fsS -H "Authorization: Bearer $DEPLOY_TOKEN" "$BASE/deploy/pre"
 
-# Metrics (Prometheus)
-curl -sf -H "Authorization: Bearer $MONITORING_TOKEN" \
-         -H "Accept: text/plain" \
-         "$BASE/canary/health/metrics"
-
-# Pre-deploy check
-curl -sf -H "Authorization: Bearer $DEPLOY_TOKEN" $BASE/canary/deploy/pre
-
-# Verify a wrong token returns 401
-curl -o /dev/null -w "%{http_code}" \
-     -H "Authorization: Bearer wrongtoken00000000000000000000000000000000000000000000000000000000" \
-     $BASE/canary/health/live
-# Expected: 401
+# A wrong token: expect 401
+curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer wrong-token" "$BASE/health/ready"
 ```
 
-- [ ] All smoke tests pass
-- [ ] Wrong token returns 401 (not 200 or 500)
+- [ ] All calls succeed
+- [ ] The wrong token gets `401` (a `403` means the IP or HTTPS check refused the request first)
 
----
+## 5. Monitoring and probes
 
-## Monitoring integration
+- [ ] Liveness probe: `GET /canary/health/live`, with `CANARY_PUBLIC_LIVENESS=true` if the prober cannot send a token
+- [ ] Readiness probe: `bin/console canary:health:ready` as an `exec` probe or Docker `HEALTHCHECK`
+- [ ] Prometheus scrape job with the monitoring token. Canary answers in Prometheus format only when the `Accept` header starts with `text/plain`; Prometheus prefers OpenMetrics by default, so restrict the job to the Prometheus text format (for example `scrape_protocols: [PrometheusText0.0.4]`)
+- [ ] Alerts on `canary_health_check_<name>` (`0` = fail, `2` = warn), `canary_shop_queue_depth`, `canary_shop_queue_failed` and `canary_shop_queue_up == 0` (queue counts could not be read)
 
-- [ ] Liveness probe configured in Kubernetes / Docker / load balancer health check (`CANARY_PUBLIC_LIVENESS=true` if it cannot send a token)
-- [ ] Readiness probe configured (`bin/console canary:health:ready` as an `exec` probe in Kubernetes)
-- [ ] Prometheus scrape job added (or metrics polling set up)
-- [ ] Alerts defined: `health_check_*` metrics, `shop_queue_depth`, `shop_queue_failed`, `shop_queue_up == 0` (queue counts unreadable)
+Probe setup with examples: [CI/CD Integration](ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 
----
+## 6. CI/CD
 
-## CI/CD integration
+- [ ] The pipeline calls `GET /deploy/pre` before deploying and stops if `data.pass` is not `true`
+- [ ] The pipeline calls `POST /deploy/post` after deploying and fails if `data.pass` is not `true`
+- [ ] The deploy token is a CI secret
 
-- [ ] Pre-deploy step calls `GET /deploy/pre` and aborts pipeline if `"pass": false`
-- [ ] Post-deploy step calls `POST /deploy/post`
-- [ ] Deploy token stored as a CI secret (not in repo)
+Pipeline examples: [CI/CD Integration](ci-cd.md).
 
-See [CI/CD Integration](ci-cd.md) for pipeline examples.
+## 7. Admin UI
 
----
+- [ ] Roles that need the dashboard (**Settings → YorvoLabs Canary**) have the **View dashboard** permission (`canary:viewer`); roles that may reset OPcache or clear caches also have **Run cache actions** (`canary:operator`). See [Admin UI](../admin-ui.md#permissions)
+- [ ] **Overview** tab, Configuration Checks card: **API Token Scopes** shows every scope you configured
 
-## Security review
+## 8. Ongoing
 
-- [ ] `CANARY_ALLOWED_CIDRS` is set (or documented as intentionally open)
-- [ ] Tokens are at least 64 characters
-- [ ] `APP_ENV=prod` is set (enforces HTTPS)
-- [ ] Canary endpoints are **not** publicly listed in robots.txt or sitemaps
-- [ ] Audit log location (`var/log/canary_audit.log`, or `canary_audit-*.log` if you configured rotation) is not publicly accessible via the webserver
-
----
-
-## Admin UI access
-
-- [ ] The `canary:viewer` ACL privilege is assigned to the appropriate admin role(s)
-- [ ] Admin UI reachable at **Settings → YorvoLabs Canary**
-- [ ] Token status card shows all configured scopes as green
-
----
-
-## Ongoing maintenance
-
-- [ ] Token rotation procedure documented (generate → deploy → cache:clear → verify)
-- [ ] Audit log rotation configured (the plugin default is a single file with no rotation; see [Configuration](../configuration.md#filesystem-requirements))
-- [ ] Disk space for `var/canary/rate-limit/` monitored: if it cannot be written, cache, diagnostics and deploy endpoints answer `503` (the limiter deletes idle files itself)
+- [ ] Token rotation planned: add the new token next to the old one, switch clients, then remove the old one. See [Token rotation](../authentication.md#token-rotation)
+- [ ] Audit log rotation configured: by default `var/log/canary_audit.log` is one file with no rotation. See [Configuration](../configuration.md#filesystem-requirements)
+- [ ] The audit log is not reachable through the web server
+- [ ] Free disk space for `var/canary/rate-limit/` monitored: if the directory cannot be written, `/health/*` keeps working, but the cache, diagnostics and deploy endpoints answer `503`. Canary deletes idle rate-limit files itself

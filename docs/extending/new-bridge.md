@@ -1,94 +1,75 @@
 # Extending: Writing a New Bridge
 
-A "bridge" is a thin integration layer that wires the `yorvolabs/canary` core library into a specific framework's DI container, routing system, and service conventions. The Shopware bridge (`yorvolabs/canary-bridge-shopware`) is the reference implementation. This page explains how to write a bridge for a different framework (Laravel, Slim, vanilla Symfony, etc.).
+A bridge wires the core library `yorvolabs/canary` into an application: it registers the services, provides controllers and routes, and connects Canary to the application's configuration and logging. The Shopware plugin `yorvolabs/canary-bridge-shopware` is the reference implementation (`src/YorvoLabs/Bridge/Shopware` in the monorepo).
 
-## What the core library provides
+This page shows a bridge for a Symfony 7.4 application. The core requires `symfony/http-foundation`, `symfony/http-kernel` and `symfony/event-dispatcher` `^7.4`.
 
-`yorvolabs/canary` (the core) contains:
+## What the core provides
 
 | Component | Class | Role |
 |---|---|---|
-| Auth guard | `RequestGuardSubscriber` | Symfony kernel event subscriber; enforces tokens, IP allowlist, HTTPS, rate limits |
-| Token authenticator | `TokenAuthenticator` | Token validation and scope checking |
-| IP allowlist | `IpAllowlistChecker` | CIDR-based IP filtering |
-| Rate limiter | `RateLimiterInterface` + `FileBasedRateLimiter` | Sliding-window per-IP rate limiting |
-| Health runner | `HealthCheckRunner` | Aggregates `HealthCheckInterface` implementations |
-| Deploy runner | `DeployHookRunner` | Aggregates `DeployHookInterface` implementations |
-| Diagnostics runner | `DiagnosticsRunner` | Aggregates `DiagnosticsInterface` implementations |
-| Response factory | `ResponseFactory` | Produces standardised JSON envelopes and error responses |
-| Prometheus formatter | `PrometheusFormatter` | Formats metrics in Prometheus exposition format |
-| Configuration | `Options` | Immutable value object holding all runtime config |
-| Sensitive masker | `SensitiveValueMasker` | Redacts secrets in strings |
+| Request guard | `Auth\RequestGuardSubscriber` | `kernel.request` subscriber (priority 256): route groups, HTTPS, IP allowlist, rate limit, token, audit |
+| Token check | `Auth\TokenAuthenticator` | Bearer token validation and scope check |
+| IP allowlist | `Auth\IpAllowlistChecker` | CIDR matching, IPv4 and IPv6 |
+| Rate limiters | `RateLimit\FileBasedRateLimiter`, `RateLimit\InMemoryRateLimiter` | File-based for production; in-memory for tests and development |
+| Runners | `Health\HealthCheckRunner`, `Diagnostics\DiagnosticsRunner`, `Deploy\DeployHookRunner` | Run the tagged checks and hooks |
+| Responses | `Response\ResponseFactory`, `Response\PrometheusFormatter` | JSON envelopes, health responses, error responses and headers; Prometheus text format |
+| Configuration | `Configuration\Options`, `Configuration\RoutePrefix` | Runtime settings from environment variables and an optional provider |
+| Masking | `Diagnostics\SensitiveValueMasker` | Redacts sensitive values |
 
-The core does **not** contain any framework-specific controller base classes, routing annotations, or ORM code. It depends only on `symfony/http-foundation`, `symfony/http-kernel`, and `symfony/event-dispatcher`.
+All classes are under the `YorvoLabs\Canary\` namespace. The core has no controllers, routes or framework-specific code.
 
-## Contracts to implement in your bridge
+## What your bridge provides
 
-### Required
-
-| Interface | Where used | Notes |
+| Piece | Required | Notes |
 |---|---|---|
-| `HealthCheckInterface` | `/health/ready`, `/health/metrics` | Implement for each dependency you want to check |
-| `ConfigProviderInterface` | `Options` construction | Read config from your framework's config system |
-| `AuditLoggerInterface` | `RequestGuardSubscriber` | Write audit records to your logging backend |
+| `AuditLoggerInterface` implementation | Yes | The guard writes one audit record per request through it; the core ships no implementation |
+| Service wiring | Yes | Options, guard, authenticator, allowlist, rate limiter, runners |
+| Controllers and routes | Yes | Under the route prefix and one of the four endpoint groups |
+| `HealthCheckInterface` implementations | Recommended | At least a database check; see [Health checks](health-checks.md) |
+| `ConfigProviderInterface` implementation | No | Only if settings come from somewhere other than environment variables |
+| Other `RateLimiterInterface` implementation | No | For example Redis; see [Custom rate limiter](#custom-rate-limiter) |
 
-### Optional
+## How the guard treats paths
 
-| Interface | Default | When to replace |
-|---|---|---|
-| `RateLimiterInterface` | `FileBasedRateLimiter` | Replace with Redis when `var/` is not writable or you need cluster-safe rate limiting |
+The guard only handles paths that start with the route prefix (default `/canary`). Under it, the path must start with one of four endpoint groups, which decide the required token scope and the rate-limit group:
 
-## Step-by-step: Symfony application bridge
+| Path | Scope | Rate-limit group | Limit setting |
+|---|---|---|---|
+| `{prefix}/health/...` | `monitoring` | `health` | `CANARY_RATE_LIMIT_HEALTH` |
+| `{prefix}/cache/...` | `cache` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
+| `{prefix}/diag/...` | `diagnostics` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
+| `{prefix}/deploy/...` | `deploy` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
 
-### 1. Require the core library
+Any other path under the prefix gets `404` before it reaches a controller. A route outside the prefix is not guarded at all. So put every Canary route under the prefix and one of these groups. The full order of checks is in [Authentication](../authentication.md#authentication-flow).
+
+When a request passes, the guard sets two request attributes for your controllers:
+
+- `_canary_request_id`: the request ID, to pass to `ResponseFactory` so that the response carries the same `X-Canary-RequestId`
+- `_canary_scope`: the `TokenScope` of the token, e.g. to allow an action only for `TokenScope::ADMIN` (not set for [public liveness](../configuration.md#probes))
+
+## Step by step: Symfony application
+
+The examples use the `App\Canary` namespace and rely on the default `config/services.yaml` (autowiring and autoconfiguration on, `src/` registered under `App\`).
+
+### 1. Require the core
 
 ```bash
 composer require yorvolabs/canary
 ```
 
-### 2. Implement `ConfigProviderInterface`
-
-Read your application's config and return a flat key-value array. Return only keys that are set — empty strings are ignored.
+### 2. Implement `AuditLoggerInterface`
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-namespace Acme\Canary;
+namespace App\Canary;
 
-use YorvoLabs\Canary\Contract\ConfigProviderInterface;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
-
-final class AppConfigProvider implements ConfigProviderInterface
-{
-    public function __construct(private readonly ParameterBagInterface $params) {}
-
-    public function getConfig(): array
-    {
-        return array_filter([
-            'CANARY_TOKEN_MONITORING'  => $this->params->get('canary.token.monitoring'),
-            'CANARY_TOKEN_CACHE'       => $this->params->get('canary.token.cache'),
-            'CANARY_TOKEN_DEPLOY'      => $this->params->get('canary.token.deploy'),
-            'CANARY_TOKEN_DIAGNOSTICS' => $this->params->get('canary.token.diagnostics'),
-            'CANARY_ALLOWED_CIDRS'     => $this->params->get('canary.allowed_cidrs'),
-        ], static fn(mixed $v): bool => is_string($v) && $v !== '');
-    }
-}
-```
-
-### 3. Implement `AuditLoggerInterface`
-
-```php
-<?php
-
-declare(strict_types=1);
-
-namespace Acme\Canary;
-
+use Psr\Log\LoggerInterface;
 use YorvoLabs\Canary\Audit\AuditRecord;
 use YorvoLabs\Canary\Contract\AuditLoggerInterface;
-use Psr\Log\LoggerInterface;
 
 final class PsrAuditLogger implements AuditLoggerInterface
 {
@@ -96,145 +77,228 @@ final class PsrAuditLogger implements AuditLoggerInterface
 
     public function log(AuditRecord $record): void
     {
-        $this->logger->info('canary_audit', [
-            'ip'             => $record->ip,
-            'scope'          => $record->scope?->value,
-            'endpoint'       => $record->endpoint,
-            'method'         => $record->method,
-            'status'         => $record->statusCode,
-            'duration_ms'    => $record->durationMs,
-            'failure_reason' => $record->failureReason,
-        ]);
+        $this->logger->info(
+            sprintf('[canary] %s %s -> HTTP %d', $record->method, $record->endpoint, $record->statusCode),
+            $record->toArray(),
+        );
     }
 }
 ```
 
-### 4. Build `Options`
+`AuditRecord::toArray()` returns `timestamp`, `ip`, `scope`, `endpoint`, `method`, `status_code`, `duration_ms`, `failure_reason` and `token_fingerprint`.
 
-`Options` is constructed from environment variables with optional overlay from your `ConfigProviderInterface`:
+### 3. Add a factory for the authenticator and the allowlist
 
-```php
-use YorvoLabs\Canary\Configuration\Options;
-
-// From env only
-$options = Options::fromEnv();
-
-// With config provider overlay (provider values take precedence)
-$options = Options::fromProvider($configProvider);
-```
-
-### 5. Wire services in DI
-
-```yaml
-# config/services.yaml
-services:
-  YorvoLabs\Canary\Configuration\Options:
-    factory: ['YorvoLabs\Canary\Configuration\Options', 'fromProvider']
-    arguments: ['@Acme\Canary\AppConfigProvider']
-
-  YorvoLabs\Canary\Auth\TokenAuthenticator:
-    arguments: ['@YorvoLabs\Canary\Configuration\Options']
-
-  YorvoLabs\Canary\Auth\IpAllowlistChecker:
-    arguments: ['@YorvoLabs\Canary\Configuration\Options']
-
-  YorvoLabs\Canary\Contract\RateLimiterInterface:
-    alias: 'YorvoLabs\Canary\RateLimit\FileBasedRateLimiter'
-
-  YorvoLabs\Canary\RateLimit\FileBasedRateLimiter:
-    arguments: ['%kernel.project_dir%/var/canary/rate-limit']
-
-  YorvoLabs\Canary\Auth\RequestGuardSubscriber:
-    arguments:
-      - '@YorvoLabs\Canary\Auth\TokenAuthenticator'
-      - '@YorvoLabs\Canary\Auth\IpAllowlistChecker'
-      - '@YorvoLabs\Canary\Contract\RateLimiterInterface'
-      - '@YorvoLabs\Canary\Contract\AuditLoggerInterface'
-      - '@YorvoLabs\Canary\Configuration\Options'
-    tags: [kernel.event_subscriber]
-
-  YorvoLabs\Canary\Health\HealthCheckRunner:
-    arguments: [!tagged_iterator canary.health_check]
-
-  YorvoLabs\Canary\Deploy\DeployHookRunner:
-    arguments: [!tagged_iterator canary.deploy_hook]
-
-  YorvoLabs\Canary\Response\ResponseFactory: ~
-
-  # Your health checks
-  Acme\Canary\DatabaseHealthCheck:
-    arguments: ['@doctrine.dbal.default_connection']
-    tags: [canary.health_check]
-```
-
-### 6. Add routes
-
-Register the controllers from the bridge (or write your own thin controllers that call the core runners directly):
-
-```yaml
-# config/routes/canary.yaml
-canary_health_live:
-  path: /canary/health/live
-  controller: Acme\Canary\Controller\LivenessController
-  methods: [GET]
-
-canary_health_ready:
-  path: /canary/health/ready
-  controller: Acme\Canary\Controller\ReadinessController
-  methods: [GET]
-```
-
-The `RequestGuardSubscriber` fires on `kernel.request` (priority 256) and handles all auth before any controller runs. Your controllers do not need to call any auth code themselves.
-
-### 7. Write controllers
-
-Controllers are straightforward — inject the runner and return a response from `ResponseFactory`:
+`TokenAuthenticator` takes the list of tokens and `IpAllowlistChecker` the list of CIDR ranges, both from `Options`. A small factory builds them (the Shopware bridge has the same class, `AuthServiceFactory`):
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-namespace Acme\Canary\Controller;
+namespace App\Canary;
 
-use YorvoLabs\Canary\Health\HealthCheckRunner;
-use YorvoLabs\Canary\Response\ResponseFactory;
+use YorvoLabs\Canary\Auth\IpAllowlistChecker;
+use YorvoLabs\Canary\Auth\TokenAuthenticator;
+use YorvoLabs\Canary\Configuration\Options;
+
+final class CanaryFactory
+{
+    public static function tokenAuthenticator(Options $options): TokenAuthenticator
+    {
+        return new TokenAuthenticator($options->getAllTokens());
+    }
+
+    public static function ipAllowlistChecker(Options $options): IpAllowlistChecker
+    {
+        return new IpAllowlistChecker($options->getAllowedCidrs());
+    }
+}
+```
+
+### 4. Wire the services
+
+Add to `config/services.yaml`:
+
+```yaml
+services:
+    # Keep your existing _defaults and App\ entries. Add this block to tag your
+    # checks and hooks automatically (it applies to the services in this file).
+    _instanceof:
+        YorvoLabs\Canary\Contract\HealthCheckInterface:
+            tags: ['canary.health_check']
+        YorvoLabs\Canary\Contract\DiagnosticsInterface:
+            tags: ['canary.diagnostic']
+        YorvoLabs\Canary\Contract\DeployHookInterface:
+            tags: ['canary.deploy_hook']
+
+    # Settings from environment variables. With a config provider, use
+    # factory: ['YorvoLabs\Canary\Configuration\Options', 'fromProvider']
+    # and arguments: ['@App\Canary\AppConfigProvider'] instead.
+    YorvoLabs\Canary\Configuration\Options:
+        factory: ['YorvoLabs\Canary\Configuration\Options', 'fromEnv']
+
+    YorvoLabs\Canary\Auth\TokenAuthenticator:
+        factory: ['App\Canary\CanaryFactory', 'tokenAuthenticator']
+
+    YorvoLabs\Canary\Auth\IpAllowlistChecker:
+        factory: ['App\Canary\CanaryFactory', 'ipAllowlistChecker']
+
+    YorvoLabs\Canary\RateLimit\FileBasedRateLimiter:
+        arguments: ['%kernel.project_dir%/var/canary/rate-limit']
+
+    YorvoLabs\Canary\Contract\RateLimiterInterface: '@YorvoLabs\Canary\RateLimit\FileBasedRateLimiter'
+    YorvoLabs\Canary\Contract\AuditLoggerInterface: '@App\Canary\PsrAuditLogger'
+
+    YorvoLabs\Canary\Response\ResponseFactory: ~
+
+    # Autowired; autoconfiguration registers it as an event subscriber.
+    YorvoLabs\Canary\Auth\RequestGuardSubscriber: ~
+
+    YorvoLabs\Canary\Health\HealthCheckRunner:
+        arguments: [!tagged_iterator canary.health_check]
+
+    YorvoLabs\Canary\Diagnostics\DiagnosticsRunner:
+        arguments: [!tagged_iterator canary.diagnostic]
+
+    YorvoLabs\Canary\Deploy\DeployHookRunner:
+        arguments: [!tagged_iterator canary.deploy_hook]
+```
+
+If autoconfiguration is off, tag `RequestGuardSubscriber` with `kernel.event_subscriber` yourself. Its constructor takes, in this order: `Options`, `TokenAuthenticator`, `IpAllowlistChecker`, `RateLimiterInterface`, `ResponseFactory`, `AuditLoggerInterface`.
+
+`FileBasedRateLimiter` creates its directory if needed; the PHP process must be able to write to it. Its optional second argument is the maximum number of bucket files per rate-limit group (default `FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, 10,000). See [Configuration](../configuration.md#rate-limiting) for how the limits work.
+
+### 5. Write controllers
+
+Controllers call a runner and return a response from `ResponseFactory`. Never build a `JsonResponse` yourself: the factory adds the envelope and the Canary headers.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Canary\Controller;
+
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\AsController;
+use Symfony\Component\Routing\Attribute\Route;
+use YorvoLabs\Canary\Health\HealthCheckRunner;
+use YorvoLabs\Canary\Response\HealthResponse;
+use YorvoLabs\Canary\Response\ResponseFactory;
+use YorvoLabs\Canary\Util\Stopwatch;
 
-final class ReadinessController
+#[AsController]
+final class HealthController
 {
     public function __construct(
         private readonly HealthCheckRunner $runner,
         private readonly ResponseFactory $responseFactory,
     ) {}
 
-    public function __invoke(Request $request): Response
+    #[Route('/health/live', name: 'canary.health.live', methods: ['GET'])]
+    public function live(Request $request): JsonResponse
     {
-        $requestId = $request->attributes->getString('_canary_request_id') ?: null;
-        $result    = $this->runner->run();
+        return $this->responseFactory->ok(
+            ['status' => 'alive'],
+            $request->attributes->getString('_canary_request_id') ?: null,
+        );
+    }
 
-        return $this->responseFactory->readiness($result, $requestId);
+    #[Route('/health/ready', name: 'canary.health.ready', methods: ['GET'])]
+    public function ready(Request $request): JsonResponse
+    {
+        $requestId = $request->attributes->getString('_canary_request_id')
+            ?: $this->responseFactory->generateRequestId();
+
+        $start  = Stopwatch::start();
+        $result = $this->runner->run();
+
+        // 200 for pass and warn, 503 for fail; Content-Type application/health+json.
+        return $this->responseFactory->health(
+            HealthResponse::fromRunResult($result, $requestId, Stopwatch::elapsedMs($start)),
+        );
     }
 }
 ```
 
-## Custom rate limiter
+`ResponseFactory` also has `noContent()`, `badRequest()`, `serviceUnavailable()` and `prometheus()` for other endpoints.
 
-To use Redis instead of files:
+### 6. Add the routes under the prefix
+
+The routes need the same prefix the guard uses. Read it with `RoutePrefix::fromEnv()`, which falls back to `canary`, as the Shopware bridge does. Create `config/routes/canary.php`:
+
+```php
+<?php
+
+use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
+use YorvoLabs\Canary\Configuration\RoutePrefix;
+
+return static function (RoutingConfigurator $routes): void {
+    $routes->import('../../src/Canary/Controller/', 'attribute')
+        ->prefix(RoutePrefix::fromEnv()->withLeadingSlash());
+};
+```
+
+The prefix is read when the route cache is built, so run `bin/console cache:clear` after changing `CANARY_ROUTE_PREFIX`. Keep `CANARY_ROUTE_PREFIX` in the environment, not in a config provider: the routes read only the environment, and the guard must use the same prefix.
+
+### 7. Set tokens and test
+
+Set at least `CANARY_TOKEN_MONITORING` (64 characters or more, see [Configuration](../configuration.md#tokens)) and call:
+
+```bash
+curl -H "Authorization: Bearer $CANARY_TOKEN_MONITORING" https://your-app.example/canary/health/ready
+```
+
+## Optional: a config provider
+
+`Options::fromEnv()` reads the `CANARY_*` environment variables and `APP_ENV`. To take settings from elsewhere (a database, an admin screen), implement `ConfigProviderInterface` and build `Options` with `Options::fromProvider($provider)`. Provider values override environment variables.
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-namespace Acme\Canary;
+namespace App\Canary;
 
+use YorvoLabs\Canary\Contract\ConfigProviderInterface;
+
+final class AppConfigProvider implements ConfigProviderInterface
+{
+    /** @param array<string, string|int|bool|null> $settings e.g. loaded from your settings table */
+    public function __construct(private readonly array $settings) {}
+
+    public function getConfig(): array
+    {
+        // Same keys as the environment variables, e.g. 'CANARY_TOKEN_DEPLOY'.
+        // Only string, int or bool values: leave out keys that are not set
+        // (an empty string also falls back to the environment variable).
+        return array_filter($this->settings, static fn(mixed $v): bool => $v !== null);
+    }
+}
+```
+
+Shopware's `ShopwareConfigProvider` maps the plugin settings to the environment variable names in the same way.
+
+`Options` rejects invalid settings with a `YorvoLabs\Canary\Exception\RuntimeException` (for example a token shorter than 64 characters or a rate limit below 1), and `IpAllowlistChecker` rejects a malformed CIDR range with `InvalidCidrException`. These are thrown when the services are created, so a configuration error shows on the first Canary request.
+
+## Custom rate limiter
+
+`FileBasedRateLimiter` keeps its state on the local disk, so each server counts on its own. To share limits between servers, implement `RateLimiterInterface`, for example with Redis:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Canary;
+
+use Predis\ClientInterface;
+use Predis\PredisException;
 use YorvoLabs\Canary\Contract\RateLimiterInterface;
 use YorvoLabs\Canary\Exception\RateLimiterUnavailableException;
 use YorvoLabs\Canary\RateLimit\RateLimitResult;
-use Predis\ClientInterface;
-use Predis\PredisException;
 
 final class RedisRateLimiter implements RateLimiterInterface
 {
@@ -258,7 +322,6 @@ final class RedisRateLimiter implements RateLimiterInterface
             $this->redis->zadd($redisKey, [$now . '_' . random_int(0, PHP_INT_MAX) => $now]);
             $this->redis->expire($redisKey, self::WINDOW_SECONDS * 2);
         } catch (PredisException $e) {
-            // Let the guard decide: health is allowed, the other groups get 503.
             throw new RateLimiterUnavailableException('Redis unavailable', 0, $e);
         }
 
@@ -267,27 +330,34 @@ final class RedisRateLimiter implements RateLimiterInterface
 }
 ```
 
-Keys look like `health:192.0.2.1` or `mutation:2001:db8:1:2::/64` (the guard keys IPv6 per /64). If your limiter cannot reach its storage, throw `RateLimiterUnavailableException` instead of allowing or denying: the guard then serves `/health/*` and answers `503` for the other groups.
+The contract:
 
-Register as the alias for `RateLimiterInterface`:
+- `$key` is `{group}:{ip}`, e.g. `health:192.0.2.1` or `mutation:2001:db8:1:2::/64`. The group is `health`, `mutation` or `public` (public liveness); IPv6 addresses are keyed per /64.
+- `$limit` is the number of requests allowed per minute.
+- Return `RateLimitResult::allow($remaining)` or `RateLimitResult::deny($retryAfterSeconds)`; the guard sends the latter as `429` with `Retry-After`.
+- If the limiter cannot read or write its state, throw `RateLimiterUnavailableException`; do not allow or deny. The guard then still serves `/health/*` and answers `503` for the other groups.
+
+Point the alias at your class:
 
 ```yaml
-YorvoLabs\Canary\Contract\RateLimiterInterface:
-  alias: 'Acme\Canary\RedisRateLimiter'
+YorvoLabs\Canary\Contract\RateLimiterInterface: '@App\Canary\RedisRateLimiter'
 ```
 
 ## Route prefix integration
 
-`Options::getRoutePrefix()` returns the configured prefix string. Use it when registering routes so that changing `CANARY_ROUTE_PREFIX` reconfigures all URLs without touching route files. In Shopware, `RegisterApiPrefixPass` is a compiler pass that does exactly this. Replicate the pattern for your framework.
+Two places must agree on the prefix: the guard reads it from `Options::getRoutePrefix()` (with leading slash, e.g. `/canary`), the routes from `RoutePrefix::fromEnv()` when the route cache is built (step 6). Both fall back to `canary`.
+
+If your framework handles some paths before Symfony routing, make sure it lets the prefix through. The Shopware bridge needs this: its compiler pass `RegisterApiPrefixPass` adds the prefix to Shopware's registered API prefixes, so the storefront does not try to resolve Canary paths as sales-channel URLs.
 
 ## Checklist for a new bridge
 
-- [ ] `ConfigProviderInterface` implemented and wired
-- [ ] `AuditLoggerInterface` implemented and wired
-- [ ] At least a `DatabaseHealthCheck` (or equivalent) registered
-- [ ] `RequestGuardSubscriber` registered as a kernel event subscriber (priority 256)
-- [ ] `RateLimiterInterface` alias pointing to a concrete implementation
-- [ ] All controllers registered with correct routes
-- [ ] Route prefix read from `Options::getRoutePrefix()`
-- [ ] `var/canary/rate-limit/` (or equivalent) writable
-- [ ] Tests: unit test your `ConfigProviderInterface` implementation; integration test the `/health/live` endpoint end-to-end
+- [ ] `AuditLoggerInterface` implemented and aliased
+- [ ] `Options` built with `fromEnv()` or `fromProvider()`
+- [ ] `TokenAuthenticator` and `IpAllowlistChecker` built from `Options`
+- [ ] `RateLimiterInterface` aliased to a concrete limiter, its storage writable
+- [ ] `RequestGuardSubscriber` registered as an event subscriber
+- [ ] Runners wired with `canary.health_check`, `canary.diagnostic` and `canary.deploy_hook`
+- [ ] At least a database health check registered
+- [ ] Every route under the prefix and one of `/health/`, `/cache/`, `/diag/`, `/deploy/`
+- [ ] Controllers respond through `ResponseFactory` with `_canary_request_id`
+- [ ] Tests: `/health/live` end to end, with a correct token (`200`), a wrong token (`401`) and no token (`401`)

@@ -1,6 +1,8 @@
 # Admin UI
 
-The Shopware bridge includes a full Vue.js admin module accessible at **Settings → YorvoLabs Canary** in the Shopware administration panel.
+The Shopware bridge adds a dashboard to the Shopware administration at **Settings → YorvoLabs Canary**. It shows health, business figures, the message queue, plugins and logs, and offers a few cache actions.
+
+The dashboard is not where Canary is configured. Tokens, IP allowlist, rate limits and deploy thresholds are plugin settings: **Extensions → My extensions → YorvoLabs Canary → Configure**. See [Configuration](configuration.md).
 
 ## Permissions
 
@@ -13,7 +15,11 @@ Administrators can use everything. For other users, give their role one of these
 
 Without View dashboard, the module is not in the Settings menu. Without Run cache actions, the cache buttons are disabled, and the server refuses the calls (`403`) as well.
 
-The admin UI communicates with the Canary API through a proxy controller (`/api/_action/canary/*`) protected by Shopware's own JWT authentication. Canary bearer tokens are **not** required for admin UI access — the proxy calls the underlying action methods directly.
+## How it gets its data
+
+The dashboard calls the Admin API routes `/api/_action/canary/*` with the user's normal administration login. These routes call Canary's controllers directly inside Shopware, so no Canary bearer token is needed, and the checks of the public endpoints (token, IP allowlist, HTTPS, rate limit, `CANARY_FEATURES`) do not apply; access is controlled only by the permissions above. The routes are listed in the [API Reference](api-reference.md#admin-ui-proxy-endpoints).
+
+Data is loaded when you open a tab. The **Refresh** button at the top reloads the current tab.
 
 ---
 
@@ -21,103 +27,90 @@ The admin UI communicates with the Canary API through a proxy controller (`/api/
 
 ### Overview
 
-The main dashboard. Refreshes on demand via the reload button.
+**System status.** The overall readiness result (*All Systems Operational*, *System Warning* or *System Degraded*), how many checks pass, and each health check with its duration. These are the checks of `GET /health/ready`.
 
-**Health Summary** — Hero card with the overall health status (`PASS` / `WARN` / `FAIL`) and a count of passing vs. failing checks.
+**Commerce Pulse.** Business figures for a time window you choose: last 1 hour, 6 hours, 24 hours (default) or 7 days.
 
-**Readiness Checks** — Expandable list of every registered health check with status, duration in milliseconds, and any error message.
-
-**Commerce Pulse** — Business KPIs for the selected time window. Use the time selector (top-right of the card) to choose `1h`, `6h`, `24h`, or `7d`.
-
-| Metric | Description |
+| Figure | Meaning |
 |---|---|
-| Orders | New orders placed in the window |
-| Revenue | Sum of order `amountTotal` in the window |
+| Revenue | Sum of the orders' total amount (`amountTotal`) in the window, displayed as EUR |
+| Orders | Orders placed in the window |
+| Active Carts | Carts started or updated in the window |
 | New Customers | Customer registrations in the window |
-| Active Carts | Carts created or updated in the window |
-| Newsletter | New confirmed opt-in sign-ups in the window |
-| Products | Total main products (no time filter) |
-| Queue Depth | Pending async messages (no time filter) |
+| Newsletter | New confirmed newsletter sign-ups in the window |
+| Products | Main products (variants not counted); not limited to the window |
 
-**OPcache** — Hit rate gauge, memory usage bar, cached script count.
+**Queue Health.** Failed messages, pending messages, whether a worker is running, and the age of the oldest pending message, with a status:
 
-**Configuration Validation** — Results of built-in diagnostic checks (APP_ENV, MESSENGER_TRANSPORT_DSN, MAILER_DSN, etc.).
+| Status | When |
+|---|---|
+| Queue Unreadable | The queue counts could not be read; counts show `—` |
+| Messages Failed | At least one message is in the failure transport |
+| No Workers Detected | No `messenger:consume` process was found (see [Queue](#queue)) |
+| Processing Slow | The oldest pending message is older than 5 minutes |
+| Queue Backlog | More than 100 messages are pending |
+| Processing Normally | None of the above |
 
-**Deploy Hooks** — List of registered pre/post-deploy hooks with their phase.
+These dashboard thresholds are fixed. The pre-deploy check uses its own, configurable thresholds (`CANARY_DEPLOY_QUEUE_THRESHOLD`, `CANARY_DEPLOY_FAILED_THRESHOLD`). **Inspect Queue** opens the Queue tab.
+
+**Configuration Checks.** The results of the diagnostic checks (built in: `app_env`, `queue_transport`, `mailer_transport`, plus any [custom ones](extending/diagnostic-checks.md)), and for each token scope whether a token is configured. Token values are never shown.
+
+**Deploy Hooks.** The registered [deploy hooks](extending/deploy-hooks.md) and their phase (`pre` or `post`).
+
+**Rate Limiting.** The configured health and mutation limits (requests per minute), the number of active rate-limit buckets and the total requests counted in the last 60 seconds. The underlying API response (`/api/_action/canary/rate-limit-stats`) also gives the active buckets per group, the cap per group (10,000), and `overflow_in_use`: the groups that have reached their cap, where requests from new IPs share one bucket. See [Configuration: Rate limiting](configuration.md#rate-limiting).
 
 ---
 
 ### Queue
 
-Real-time queue health.
+The message queue in detail: pending messages, failed messages and the age of the oldest pending message.
 
-- **Queue Depth** — Pending messages across every Messenger transport (Doctrine, Redis, AMQP), and a breakdown: per queue with the age of the oldest message (Doctrine transport), or per transport (other transports, without ages). Green / orange / red thresholds based on `CANARY_DEPLOY_QUEUE_THRESHOLD`.
-- **Failed Messages** — Count of messages in the failure transport, and the timestamp of the oldest failure (Doctrine transport only).
-
-A count that cannot be read shows `—`, never `0`. On the Overview, the queue card then says **Queue Unreadable**.
-- **Worker Detection** — Binary status showing whether a worker process is detected via `/proc` (Linux only).
+- **Counts** come from Symfony Messenger and cover every transport (Doctrine, Redis, AMQP). A count that cannot be read shows `—`, never `0`.
+- **Breakdown by Queue** lists each queue with its depth and the age of its oldest message when the Doctrine transport is used; with other transports it lists the count per transport, without ages.
+- **Oldest failed at** shows when the oldest failed message failed (Doctrine transport only, and only when there are failed messages).
+- **Workers online/offline** shows whether a `messenger:consume` process is running. Detection reads `/proc`, so it works only on Linux and sees only processes on the same machine or container as the web server. Workers in a separate container are reported as offline.
 
 ---
 
 ### Plugins
 
-Table of all installed Shopware plugins:
-
-| Column | Description |
-|---|---|
-| Name | Technical plugin name |
-| Label | Human-readable name |
-| Version | Currently installed version |
-| Status | Active / inactive |
-| Installed | Installation timestamp |
-| Update available | Shows the available version if an upgrade exists |
+All plugins known to Shopware, installed or not, with counts of active, inactive and updatable plugins. For each plugin: technical name, installed version, Active/Inactive, and the available version if an update exists.
 
 ---
 
 ### Logs
 
-Live log tail with PII masking (email addresses → `[EMAIL]`, IPv4 and IPv6 addresses → `[IP]`).
+The tail of a log file in `var/log/`, with email addresses replaced by `[EMAIL]` and IPv4 and IPv6 addresses by `[IP]`.
 
-- **Log file selector** — Dropdown listing all `.log` files in the log directory, sorted by modification time.
-- **Level filter** — Show only entries at or above a severity level: `debug`, `info`, `notice`, `warning`, `error`, `critical`.
-- **Lines** — Adjustable; defaults to 50, maximum 500.
-- **Format detection** — Automatically detects Monolog JSON format (expandable entries with context) vs. plain-text logs.
-- **Expandable entries** — Click any JSON entry to expand the full context object.
+- **File** chooses the log file. The default, *Latest file*, is the most recently modified `.log` file.
+- **Show last** sets the number of entries: 10, 25 (default), 50 or 100.
+- **Counters** show how many of the loaded entries are errors, warnings, info and debug.
+- **Filter** narrows the loaded entries by text (level, message or context).
+- Monolog JSON lines are shown as expandable entries with their full context; plain-text lines are shown as they are.
+
+The API endpoint behind this tab accepts up to 500 lines and a `level` filter; see [`GET /diag/logs`](api-reference.md#get-canarydiaglogs).
 
 ---
 
 ### Tools
 
-Operational actions and token management.
+**OPcache.** Whether OPcache is enabled (and whether it is full or a restart is pending), hit rate, cached scripts, hits, misses, memory use and wasted memory. **Reset OPcache** resets it, like `POST /cache/opcache/reset`.
 
-**Cache Actions:**
+**Shopware Cache.** **Clear All Caches** clears the object cache and, if configured, the HTTP cache, like `POST /cache/shopware`. Container and routing caches are not affected.
 
-| Button | Action |
-|---|---|
-| Reset OPcache | Calls `POST /cache/opcache/reset?confirm=true` |
-| Clear Object Cache | Calls `POST /cache/shopware/object` |
-| Clear All Caches | Calls `POST /cache/shopware` |
+Both buttons need the Run cache actions permission.
 
-**Token Status** — Table showing which scopes have tokens configured (does not reveal token values).
+**Token Generator.** Choose a scope and generate a token: 32 random bytes as 64 hex characters, created in the browser and never sent to the server. **Copy .env Line** copies it as `CANARY_TOKEN_<SCOPE>=...`. Then put it in your environment or the plugin settings; the dashboard does not save it.
 
-**Rate Limit Stats** — Active sliding-window buckets and total hit counts in the last minute. The API response (`/api/_action/canary/rate-limit-stats`) also lists active buckets per group and `overflow_in_use`: the groups at their bucket cap, where new callers share one bucket.
-
-**Token Generator** — Generates random 64-byte tokens client-side (in the browser) for each scope. Copy the generated value and store it in your secret manager or env var.
-
-**External Endpoints** — Copy-ready `curl` commands for every public endpoint with the correct method, URL, and required scope label.
+**External API Endpoints.** The public Canary endpoints with method, scope and full URL (built from `APP_URL` and the route prefix). Click a path to copy its URL.
 
 ---
 
-## Demo mode
+## URL parameters
 
-Append `?demo=1` to the admin module URL to load static fixture data. Use this for design reviews or screenshots without a live Shopware instance.
+- `?tab=overview|queue|plugins|logs|tools` opens a tab directly; the dashboard keeps the parameter up to date as you switch tabs.
+- `?demo=1` shows built-in sample data and makes no API calls. Use it for screenshots and design reviews.
 
----
+## Translations
 
-## Internationalization
-
-The admin module ships English (`en-GB`) and German (`de-DE`) translations. Additional locales can be added by contributing snippet files under:
-
-```
-Resources/app/administration/src/module/yorvolabs-canary/snippet/
-```
+The menu entry, the permission names, the **Refresh** button and the permission hints are translated into English (`en-GB`) and German (`de-DE`). The rest of the dashboard is in English only. The snippet files are in `src/Resources/app/administration/src/snippet/` of the bridge package.

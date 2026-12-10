@@ -1,6 +1,18 @@
 # Extending: Custom Health Checks
 
-Health checks appear in the `GET /health/ready` response and in the Overview tab of the admin UI. They let you register domain-specific checks (Redis connectivity, third-party API reachability, license validity, etc.) alongside the built-in Shopware checks.
+A health check tests one dependency (database, cache, a disk, an external API) and reports `pass`, `warn` or `fail`. Add your own to check what matters for your shop, next to the built-in checks.
+
+Your check runs everywhere the built-in checks run:
+
+| Where | Effect of your result |
+|---|---|
+| `GET /health/ready` | Listed in `checks`; a `fail` makes the response `503` |
+| `bin/console canary:health:ready` | One line per check; a `fail` makes the exit code `1` (used by Kubernetes `exec` readiness probes) |
+| `GET /health/metrics` | Gauges `health_check_<name>` (1 = pass, 2 = warn, 0 = fail) and `health_check_<name>_duration_ms`; in Prometheus format with the `canary_` prefix |
+| `POST /deploy/post` | Part of the `readiness_check` step; a `fail` makes the deploy result `"pass": false` |
+| Admin UI | **Overview** tab, Readiness Checks |
+
+Because readiness probes run the checks every few seconds, keep each check fast and cheap.
 
 ## Interface
 
@@ -11,116 +23,121 @@ use YorvoLabs\Canary\Health\HealthCheckResult;
 
 interface HealthCheckInterface
 {
-    /**
-     * A short, stable snake_case identifier.
-     * Appears in the response payload and in log entries.
-     */
+    /** Short, stable snake_case identifier, e.g. "database", "disk_space". */
     public function getName(): string;
 
-    /**
-     * Perform the check and return a result.
-     * Must never throw — catch all exceptions and return HealthCheckResult::fail().
-     */
+    /** Run the check. Must never throw: catch exceptions and return a fail result. */
     public function execute(): HealthCheckResult;
 }
 ```
 
-## Result factory methods
+## Results
 
 ```php
 use YorvoLabs\Canary\Health\HealthCheckResult;
 
-// All checks passed
-HealthCheckResult::pass(string $name, float $durationMs, array $detail = []);
-
-// Warning — degraded but not fully failed (e.g. latency elevated)
-HealthCheckResult::warn(string $name, float $durationMs, string $message, array $detail = []);
-
-// Failed — dependency unavailable
-HealthCheckResult::fail(string $name, float $durationMs, string $message, array $detail = []);
+HealthCheckResult::pass(string $name, int $durationMs, array $detail = []);
+HealthCheckResult::warn(string $name, int $durationMs, string $error, array $detail = []);
+HealthCheckResult::fail(string $name, int $durationMs, string $error, array $detail = []);
 ```
 
-`$durationMs` should reflect the actual time spent in the check. Use `hrtime(true)` for high-resolution measurement:
+| Status | Use it when | `/health/ready` |
+|---|---|---|
+| `pass` | The dependency works | `200` |
+| `warn` | Degraded but usable (slow, nearly full); not a reason to take the instance out of rotation | `200` |
+| `fail` | The dependency is unusable | `503` |
 
-```php
-$start = hrtime(true);
-// ... check logic ...
-$durationMs = (hrtime(true) - $start) / 1_000_000;
-```
+The worst status of all checks is the overall status.
 
-## Example: Redis connectivity check
+- `$durationMs` is an `int`. Measure it with `YorvoLabs\Canary\Util\Stopwatch`, as the built-in checks do (`Stopwatch::start()`, then `Stopwatch::elapsedMs($start)`). With `strict_types`, passing a float (such as `(hrtime(true) - $start) / 1_000_000`) is a `TypeError`.
+- `$detail` is an optional key-value map that appears in the response. Do not put credentials or internal addresses in it.
+
+## Example: free disk space
+
+A complete check without external dependencies: it warns below 10% free space and fails below 2%.
 
 ```php
 <?php
 
 declare(strict_types=1);
 
-namespace Acme\Shopware\Canary;
+namespace MyPlugin\Canary;
 
 use YorvoLabs\Canary\Contract\HealthCheckInterface;
 use YorvoLabs\Canary\Health\HealthCheckResult;
-use Redis;
+use YorvoLabs\Canary\Util\Stopwatch;
 
-final class RedisHealthCheck implements HealthCheckInterface
+final class DiskSpaceCheck implements HealthCheckInterface
 {
-    public function __construct(private readonly Redis $redis) {}
+    public function __construct(
+        private readonly string $path,
+        private readonly float $warnBelowPercent = 10.0,
+        private readonly float $failBelowPercent = 2.0,
+    ) {}
 
     public function getName(): string
     {
-        return 'redis';
+        return 'disk_space';
     }
 
     public function execute(): HealthCheckResult
     {
-        $start = hrtime(true);
+        $start = Stopwatch::start();
 
-        try {
-            $pong      = $this->redis->ping();
-            $durationMs = (hrtime(true) - $start) / 1_000_000;
+        $free  = @disk_free_space($this->path);
+        $total = @disk_total_space($this->path);
 
-            if ($pong !== '+PONG' && $pong !== true) {
-                return HealthCheckResult::fail($this->getName(), $durationMs, 'Unexpected PING response');
-            }
-
-            return HealthCheckResult::pass($this->getName(), $durationMs);
-        } catch (\Throwable $e) {
-            $durationMs = (hrtime(true) - $start) / 1_000_000;
-
-            return HealthCheckResult::fail($this->getName(), $durationMs, $e->getMessage());
+        if ($free === false || $total === false || $total <= 0) {
+            return HealthCheckResult::fail($this->getName(), Stopwatch::elapsedMs($start), 'Cannot read disk space');
         }
+
+        $freePercent = round($free / $total * 100, 1);
+        $detail      = ['free_percent' => $freePercent];
+        $durationMs  = Stopwatch::elapsedMs($start);
+
+        if ($freePercent < $this->failBelowPercent) {
+            return HealthCheckResult::fail($this->getName(), $durationMs, "Only {$freePercent}% disk space free", $detail);
+        }
+
+        if ($freePercent < $this->warnBelowPercent) {
+            return HealthCheckResult::warn($this->getName(), $durationMs, "Only {$freePercent}% disk space free", $detail);
+        }
+
+        return HealthCheckResult::pass($this->getName(), $durationMs, $detail);
     }
 }
 ```
 
 ## Registering in Shopware
 
-Add the service to your plugin's `services.xml` with the `canary.health_check` tag:
+Register the class as a service with the `canary.health_check` tag, in your plugin's `src/Resources/config/services.xml`:
 
 ```xml
-<!-- src/Resources/config/services.xml -->
-<service id="Acme\Shopware\Canary\RedisHealthCheck">
-    <argument type="service" id="snc_redis.default"/>
+<service id="MyPlugin\Canary\DiskSpaceCheck">
+    <argument>%kernel.project_dir%</argument>
     <tag name="canary.health_check"/>
 </service>
 ```
 
-That's all — `HealthCheckRunner` collects all tagged services via a `tagged_iterator` and executes them in registration order.
+Then run `bin/console cache:clear`. `HealthCheckRunner` receives every service with this tag (a `tagged_iterator`) and runs them one after another.
+
+Your plugin uses the interfaces from `yorvolabs/canary`, so require `yorvolabs/canary-bridge-shopware` in its `composer.json` and keep the YorvoLabs Canary plugin active.
+
+Outside Shopware, tag the service the same way in your own container; see [Extending: New Bridge](new-bridge.md).
 
 ## Rules
 
-- **Never throw.** If your check throws, the runner's catch-all will produce a FAIL result, but the stack trace will not appear in the response. Catch exceptions yourself to control the error message.
-- **Always measure duration.** Pass a real `$durationMs` value; do not hard-code zero.
-- **Keep names stable.** The name appears in monitoring dashboards and alert rules. Changing it after deployment will break existing alerts.
-- **Use `warn` for degraded states.** A `warn` result makes the `/health/ready` response return `HTTP 200` (not 503), which is appropriate for elevated latency or partial availability that does not warrant taking the instance out of rotation.
+- **Do not throw.** If a check throws anyway, the runner records it as `fail` with the message `Check threw an unexpected exception: <message>`. Catch exceptions yourself to control the message.
+- **Measure the real duration.** Do not hard-code `0`; slow checks show up in the metrics.
+- **Keep the name stable.** It becomes part of metric names (`canary_health_check_<name>`), so dashboards and alerts depend on it. Use lowercase letters, digits and underscores only, so that the metric name is valid.
+- **Use `warn` for degraded states.** It keeps `/health/ready` at `200`, so the instance stays in rotation.
 
-## Built-in Shopware checks
+## Built-in checks (Shopware bridge)
 
-The bridge ships these checks out of the box:
-
-| Name | What it checks |
-|---|---|
-| `database` | `SELECT 1` against the primary database |
-| `cache_adapter` | Write/read/delete against the Shopware cache pool |
-| `filesystem` | Write permission on `var/`, `public/`, and `config/` directories |
-| `elasticsearch` | TCP socket to the configured Elasticsearch host:port |
-| `message_queue` | Queue depth vs. configurable threshold |
+| Name | What it checks | Result |
+|---|---|---|
+| `database` | `SELECT 1` on Shopware's database connection | `fail` if the query fails |
+| `cache_adapter` | Write, read and delete of a probe key in Shopware's object cache pool | `fail` if the round trip fails |
+| `filesystem` | `var/cache` and `var/log` exist and are writable | `fail` naming the directories that are not |
+| `elasticsearch` | TCP connection to the first host in `SHOPWARE_ES_HOSTS` | `pass` with `not_configured: true` if the variable is empty; `fail` if the connection fails |
+| `message_queue` | Message counts of the Symfony Messenger transports | `fail` if a transport cannot be read; `warn` if pending messages exceed `CANARY_DEPLOY_QUEUE_THRESHOLD` or failed messages exceed `CANARY_DEPLOY_FAILED_THRESHOLD`. See [Configuration](../configuration.md#deploy-thresholds) |
