@@ -177,7 +177,7 @@ shop_orders_count 42
 
 ## Cache endpoints
 
-**Required scope:** `CACHE`
+**Required scope:** `CACHE`, except `POST /cache/adapters`, which needs `ADMIN`.
 
 ### `GET /canary/cache/opcache`
 
@@ -237,14 +237,14 @@ Clears the OPcache script cache. The `confirm=true` query parameter is required 
 
 ### `POST /canary/cache/shopware`
 
-Clears all Shopware cache pools (object cache + HTTP cache).
+Clears all Shopware cache pools (object cache + HTTP cache). `http` is left out when Shopware's HTTP cache (`cache.http`) is not wired.
 
 **Response 200:**
 
 ```json
 {
   "ok": true,
-  "data": { "cleared": ["object", "http"] },
+  "data": { "cleared": { "object": true, "http": true } },
   "meta": { "request_id": "...", "duration_ms": 120 }
 }
 ```
@@ -266,10 +266,38 @@ Clears a single named cache pool.
 ```json
 {
   "ok": true,
-  "data": { "cleared": ["object"] },
+  "data": { "pool": "object", "cleared": true },
   "meta": { "request_id": "...", "duration_ms": 80 }
 }
 ```
+
+**Response 404** for any other pool name, and for `http` when Shopware's HTTP cache is not wired.
+
+---
+
+### `POST /canary/cache/adapters?confirm=true`
+
+**Required scope:** `ADMIN` (a `CACHE` token gets `403`).
+
+Clears Shopware's object cache pool (`cache.object`). It clears the same pool as `POST /canary/cache/shopware/object`, but needs the `ADMIN` token and `confirm=true`. It does not clear the HTTP cache or OPcache.
+
+**Query parameters:**
+
+| Param | Required | Value |
+|---|---|---|
+| `confirm` | Yes | `true` |
+
+**Response 200:**
+
+```json
+{
+  "ok": true,
+  "data": { "flushed": true },
+  "meta": { "request_id": "...", "duration_ms": 40 }
+}
+```
+
+**Response 403** if the token is not the `ADMIN` token. **Response 400** if `confirm=true` is missing. The scope is checked first.
 
 ---
 
@@ -508,7 +536,11 @@ Tails the most recent application log file. Email addresses and IPv4 addresses i
 
 Returns the message count of every Messenger transport, queue details from the Doctrine transport's `messenger_messages` table, and worker detection status.
 
-`transports` works with every transport that can count messages (Doctrine, Redis, AMQP); a transport that cannot count (e.g. `sync://`) has `null`. When a transport cannot be read, `transports` is `{"error": "..."}`. `queues` and `failed` read the `messenger_messages` table, so they are only filled with the Doctrine transport.
+`transports` works with every transport that can count messages (Doctrine, Redis, AMQP); a transport that cannot count (e.g. `sync://`) has `null`. When a transport cannot be read, `transports` is `{"error": "..."}`.
+
+`failed.count` is the number of messages in the failure transport, counted through Messenger, so it is right with every transport. Only when the Messenger counts cannot be read does it fall back to the `messenger_messages` table. `queues` and `failed.oldest_failed_at` read that table, so they are only filled with the Doctrine transport.
+
+A count that cannot be read is `null` with an `error` field, never `0`: `failed` gets `{"count": null, "oldest_failed_at": null, "error": "..."}`, and a queue in `queues` gets `"depth": null` with an `error`.
 
 **Response 200:**
 

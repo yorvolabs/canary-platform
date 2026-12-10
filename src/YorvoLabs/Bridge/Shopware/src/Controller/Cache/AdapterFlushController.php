@@ -14,9 +14,9 @@ use YorvoLabs\Canary\Response\ResponseFactory;
 /**
  * POST {prefix}/cache/adapters?confirm=true
  *
- * Nuclear cache flush — clears the underlying cache adapter completely.
- * Unlike ShopwareCacheController (CACHE scope), this requires ADMIN scope
- * because flushing all adapters may affect unrelated application components.
+ * Clears Shopware's object cache pool (cache.object), the same pool as
+ * POST {prefix}/cache/shopware/object. Unlike ShopwareCacheController (CACHE
+ * scope), this requires ADMIN scope and an explicit confirmation.
  *
  * Two-factor guard:
  *   1. ADMIN token scope (checked here — RequestGuardSubscriber only enforces
