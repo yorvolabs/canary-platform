@@ -6,6 +6,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.4] — 2026-12-10
+
+### Summary
+
+Token checks are rate limited in every state, and a new configuration check flags tokens that look hand-made rather than generated.
+
 ### Added
 
 - **`token_strength` configuration check** (`Diagnostics\TokenStrengthCheck`): fails when a configured token looks hand-made rather than random (fewer than 8 distinct characters, or a repeated 8-character sequence), naming the scopes but never the tokens. Tokens are still accepted. `ScopedToken::looksWeak()` exposes the test; generated tokens (`bin2hex(random_bytes(32))`) are not flagged.
