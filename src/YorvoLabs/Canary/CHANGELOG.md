@@ -6,6 +6,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-10
+
 ### Fixed
 
 - **IPv6 addresses were not masked in log text.** `SensitiveValueMasker::maskText()` replaced email addresses and IPv4 addresses only. It now also replaces IPv6 addresses (full, compressed, with a zone ID, and IPv4-mapped) with `[IP]`. Candidates are checked with `filter_var()`, so PHP's `Foo::bar`, times and MAC addresses stay as they are.

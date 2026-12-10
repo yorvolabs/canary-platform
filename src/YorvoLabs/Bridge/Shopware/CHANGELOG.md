@@ -6,6 +6,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-10
+
 ### Added
 
 - **Admin permissions you can assign.** Settings → Users & permissions → Roles → Additional permissions now lists **YorvoLabs Canary** with **View dashboard** (`canary:viewer`) and **Run cache actions** (`canary:operator`). Until now `canary:viewer` could not be given to a role in the admin, so only administrators could use the dashboard.
