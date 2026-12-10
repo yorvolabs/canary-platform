@@ -6,6 +6,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.2] — 2026-12-10
+
+### Summary
+
+Prometheus scrapes the metrics endpoint with its default settings, the log level filter works on JSON logs, and a failed audit log write no longer turns responses into 500 errors.
+
 ### Fixed
 
 - **A failed audit write no longer changes the response.** When the audit logger threw (for example because the audit log file was not writable), `RequestGuardSubscriber` let the exception through, so every request was answered with `500`, including requests whose action had already run, such as a cache clear. The guard now answers as usual and writes `[canary] Audit record could not be written (…)` to PHP's error log.
