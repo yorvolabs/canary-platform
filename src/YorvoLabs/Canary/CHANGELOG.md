@@ -6,6 +6,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failed audit write no longer changes the response.** When the audit logger threw (for example because the audit log file was not writable), `RequestGuardSubscriber` let the exception through, so every request was answered with `500`, including requests whose action had already run, such as a cache clear. The guard now answers as usual and writes `[canary] Audit record could not be written (…)` to PHP's error log.
+
 ## [1.5.1] — 2026-12-10
 
 ### Summary
