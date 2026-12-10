@@ -2,7 +2,7 @@
 
 ## Overview
 
-Every Canary endpoint requires a Bearer token in the `Authorization` header. Tokens are scoped: each scope grants access to exactly one group of endpoints. There is no token hierarchy except for the `ADMIN` supertoken, which satisfies all scope checks.
+Every Canary endpoint requires a Bearer token in the `Authorization` header. The one exception is opt-in: with `CANARY_PUBLIC_LIVENESS=true`, `GET`/`HEAD /{prefix}/health/live` answers without a token (see [Public liveness](#public-liveness)). Tokens are scoped: each scope grants access to exactly one group of endpoints. There is no token hierarchy except for the `ADMIN` supertoken, which satisfies all scope checks.
 
 ## Token scopes
 
@@ -59,6 +59,12 @@ Every request under the Canary route prefix passes through `RequestGuardSubscrib
 |   |  | The token matches a configured token whose scope does not cover the endpoint | `403 Forbidden` |
 
 Requests that pass all checks proceed to the controller.
+
+Passing the guard does not mean `200`: the controller decides the status. For example, `/health/ready` answers `503` when a health check fails.
+
+### Public liveness
+
+With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist. Checks 1 and 4 still apply, so it is still rate limited (and, as `/health/*`, allowed if the rate limiter is unavailable). Passed public liveness requests are not audited. See [Configuration](configuration.md#probes).
 
 Every `401` carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3).
 
