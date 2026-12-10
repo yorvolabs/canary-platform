@@ -33,24 +33,26 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  *   2. IP allowlist — 403
  *   3. Rate limiting — 429 (counted per group and IP, IPv6 per /64, before
  *      authentication, so failed token attempts consume the limit). If the
- *      limiter cannot use its storage: health is allowed, other groups get 503.
+ *      limiter puts the caller in a bucket shared with other callers (its
+ *      group is at the bucket cap) and that bucket is used up, a caller with a
+ *      valid token is counted in a bucket of its own, keyed by the token.
+ *      If the limiter cannot use its storage: health is allowed, other groups
+ *      get 503.
  *   4. Token authentication + scope — 401 missing, 503 not configured,
  *      401 wrong token, 403 insufficient scope
  *
  * Public liveness (CANARY_PUBLIC_LIVENESS, off by default): GET/HEAD
  * {prefix}/health/live skips layers 1, 2 and 4, so that a kubelet httpGet
  * probe (plain HTTP, no headers from secrets, node IP) can call it. It is
- * still rate limited, with the health limit, but its buckets are in a group of
- * their own ("public:<ip>"), with their own cap and overflow bucket, so
- * anonymous callers cannot push allowlisted callers into overflow. It answers
+ * not rate limited and keeps no rate-limit state: it does no work and answers
  * only {"status": "alive"}. Passed public
  * liveness requests are not audited: they are anonymous and arrive every few
  * seconds.
  *
  * The allowlist runs before the rate limiter so that requests from blocked
  * IPs are rejected without touching rate-limiter state: they cannot create
- * buckets or cause rate-limiter writes. The one exception is public liveness,
- * which skips the allowlist and uses its own "public" bucket group.
+ * buckets or cause rate-limiter writes. Public liveness skips the allowlist
+ * but keeps no rate-limit state either.
  *
  * Path → (feature, scope, rate-limit group) resolution is centralised in
  * resolvePath() — a single place to update when new endpoint groups are added.
@@ -70,8 +72,17 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  */
 final class RequestGuardSubscriber implements EventSubscriberInterface
 {
-    /** Rate-limit key group for public liveness requests (see the class docblock). */
+    /**
+     * @deprecated since 1.5.3, unused: public liveness keeps no rate-limit state.
+     */
     public const PUBLIC_BUCKET_GROUP = 'public';
+
+    /**
+     * Rate-limit key group for callers with a valid token whose group is at
+     * its bucket cap: "token:<group>:<token fingerprint>". At most one bucket
+     * per configured token and group.
+     */
+    public const TOKEN_BUCKET_GROUP = 'token';
 
     /**
      * Requests that passed every layer and still need their audit record,
@@ -154,15 +165,38 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             return;
         }
 
+        // Public liveness does no work and answers a constant: it keeps no
+        // rate-limit state, so anonymous callers have nothing to fill.
+        if ($publicLiveness) {
+            $request->attributes->set('_canary_request_id', $requestId);
+            return;
+        }
+
         // Layer 3: Rate limiting — before authentication, so every attempt that
         // reaches the token check counts, including failed ones. The scope is not
         // known yet, so the audit record carries scope: null.
         $rateLimit = $this->config->getRateLimit($resolved['rateGroup']);
-        $rateLimitKey = ($publicLiveness ? self::PUBLIC_BUCKET_GROUP : $resolved['rateGroup']->value)
-            . ':' . IpBucket::of($ip);
+        $authResult = null;
 
         try {
-            $rateLimitResult = $this->rateLimiter->check($rateLimitKey, $rateLimit);
+            $rateLimitResult = $this->rateLimiter->check($resolved['rateGroup']->value . ':' . IpBucket::of($ip), $rateLimit);
+
+            // Denied in a bucket shared by several callers (the group is at its
+            // bucket cap): a caller with a valid token gets a bucket keyed by its
+            // token instead. Callers without one stay in the shared bucket.
+            if (!$rateLimitResult->allowed && $rateLimitResult->shared) {
+                try {
+                    $authResult = $this->authenticator->authenticate($request, $resolved['scope']);
+                } catch (TokenNotConfiguredException) {
+                    $authResult = null; // answered with 429 below; layer 4 reports the 503
+                }
+                if ($authResult !== null && $authResult->passed && $authResult->tokenFingerprint !== null) {
+                    $rateLimitResult = $this->rateLimiter->check(
+                        self::TOKEN_BUCKET_GROUP . ':' . $resolved['rateGroup']->value . ':' . $authResult->tokenFingerprint,
+                        $rateLimit,
+                    );
+                }
+            }
         } catch (RateLimiterUnavailableException) {
             // Fail open for health, so monitoring survives a full or read-only disk;
             // fail closed for cache, diagnostics and deploy.
@@ -181,14 +215,9 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             return;
         }
 
-        if ($publicLiveness) {
-            $request->attributes->set('_canary_request_id', $requestId);
-            return;
-        }
-
         // Layer 4: Token authentication + scope.
         try {
-            $authResult = $this->authenticator->authenticate($request, $resolved['scope']);
+            $authResult ??= $this->authenticator->authenticate($request, $resolved['scope']);
         } catch (TokenNotConfiguredException) {
             $this->audit($ip, null, $path, $request->getMethod(), 503, $startedAt, AuthFailureReason::TOKEN_NOT_CONFIGURED);
             $event->setResponse($this->responseFactory->serviceUnavailable('Token not configured', $requestId));

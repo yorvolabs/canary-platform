@@ -20,8 +20,8 @@ use YorvoLabs\Canary\Exception\RateLimiterUnavailableException;
  *     bucket files per group, so one group's traffic can never push another
  *     group's callers into overflow. The group is part of the file name.
  *   - When a group is at its cap, a key without a bucket shares that group's
- *     one overflow bucket, limited like any other bucket. Callers that already
- *     have a bucket keep it.
+ *     one overflow bucket, limited like any other bucket, and the result is
+ *     marked $shared. Callers that already have a bucket keep it.
  *   - Buckets are kept for RETENTION_SECONDS (two windows) after their last
  *     hit, so a client that calls once a minute keeps its own bucket instead
  *     of landing in overflow on every call. A sweep, at most once per window,
@@ -94,14 +94,16 @@ final class FileBasedRateLimiter implements RateLimiterInterface
 
         $group = self::groupOf($key);
         $file = $this->filePath($group, $key);
+        $shared = false;
         if (!is_file($file) && !$this->reserveBucket($group, $file, $now)) {
             $file = $this->filePath($group, $group . self::OVERFLOW_SUFFIX);
+            $shared = true;
         }
 
-        return $this->hit($file, $limit, $now);
+        return $this->hit($file, $limit, $now, $shared);
     }
 
-    private function hit(string $file, int $limit, int $now): RateLimitResult
+    private function hit(string $file, int $limit, int $now, bool $shared): RateLimitResult
     {
         $windowStart = $now - self::WINDOW_SECONDS;
 
@@ -141,7 +143,7 @@ final class FileBasedRateLimiter implements RateLimiterInterface
                 if (count($timestamps) >= $limit) {
                     // Oldest hit + window size tells the client when the window resets.
                     $retryAfter = ($timestamps[0] + self::WINDOW_SECONDS) - $now;
-                    return RateLimitResult::deny((int) max(1, $retryAfter));
+                    return RateLimitResult::deny((int) max(1, $retryAfter), $shared);
                 }
 
                 $timestamps[] = $now;
@@ -149,7 +151,7 @@ final class FileBasedRateLimiter implements RateLimiterInterface
                 // The sweep compares mtimes with the limiter's clock, so stamp it.
                 @touch($file, $now);
 
-                return RateLimitResult::allow($limit - count($timestamps));
+                return RateLimitResult::allow($limit - count($timestamps), $shared);
             } finally {
                 flock($fp, LOCK_UN);
                 fclose($fp);

@@ -20,7 +20,10 @@ use YorvoLabs\Canary\Auth\TokenAuthenticator;
 use YorvoLabs\Canary\Auth\TokenScope;
 use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Contract\AuditLoggerInterface;
+use YorvoLabs\Canary\Contract\RateLimiterInterface;
+use YorvoLabs\Canary\RateLimit\FileBasedRateLimiter;
 use YorvoLabs\Canary\RateLimit\InMemoryRateLimiter;
+use YorvoLabs\Canary\RateLimit\RateLimitResult;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 final class RequestGuardSubscriberTest extends TestCase
@@ -89,6 +92,28 @@ final class RequestGuardSubscriberTest extends TestCase
             $rateLimiter,
             new ResponseFactory(),
             $auditLogger,
+        );
+    }
+
+    private function subscriberWith(RateLimiterInterface $limiter, int $rateLimit = 60, bool $publicLiveness = false): RequestGuardSubscriber
+    {
+        $config = ['APP_ENV' => 'dev', 'CANARY_RATE_LIMIT_HEALTH' => $rateLimit, 'CANARY_RATE_LIMIT_MUTATION' => $rateLimit];
+        if ($publicLiveness) {
+            $config['CANARY_PUBLIC_LIVENESS'] = 'true';
+        }
+
+        return new RequestGuardSubscriber(
+            Options::fromArray($config),
+            new TokenAuthenticator([
+                TokenScope::MONITORING->value => ScopedToken::fromEnv(TokenScope::MONITORING, self::MONITORING_TOKEN),
+                TokenScope::CACHE->value      => ScopedToken::fromEnv(TokenScope::CACHE, self::CACHE_TOKEN),
+            ]),
+            new IpAllowlistChecker([]),
+            $limiter,
+            new ResponseFactory(),
+            new class implements AuditLoggerInterface {
+                public function log(AuditRecord $record): void {}
+            },
         );
     }
 
@@ -348,31 +373,91 @@ final class RequestGuardSubscriberTest extends TestCase
     }
 
     #[Test]
-    public function public_liveness_is_still_rate_limited(): void
+    public function public_liveness_is_not_rate_limited_and_keeps_no_state(): void
     {
-        $sub = $this->makeSubscriber(production: true, rateLimit: 1, publicLiveness: true);
-        $sub->onKernelRequest($this->makeEvent('/canary/health/live', https: false));
+        $limiter = new RecordingRateLimiter();
+        $sub = $this->subscriberWith($limiter, rateLimit: 1, publicLiveness: true);
 
-        $event = $this->makeEvent('/canary/health/live', https: false);
-        $sub->onKernelRequest($event);
+        for ($i = 0; $i < 5; $i++) {
+            $event = $this->makeEvent('/canary/health/live', ip: '198.51.100.' . $i, https: false);
+            $sub->onKernelRequest($event);
+            self::assertFalse($event->hasResponse());
+        }
 
-        self::assertSame(429, $event->getResponse()?->getStatusCode());
-        self::assertCount(1, $this->auditRecords);
+        self::assertSame([], $limiter->keys, 'The limiter is never called for public liveness');
     }
 
     #[Test]
-    public function public_liveness_has_its_own_rate_limit_buckets(): void
+    public function a_caller_with_a_valid_token_gets_its_own_bucket_when_the_shared_one_is_used_up(): void
     {
-        $sub = $this->makeSubscriber(production: false, rateLimit: 1, publicLiveness: true);
-        $sub->onKernelRequest($this->makeEvent('/canary/health/live'));
-        $limited = $this->makeEvent('/canary/health/live');
-        $sub->onKernelRequest($limited);
-        self::assertSame(429, $limited->getResponse()?->getStatusCode());
+        // Every per-IP key lands in a used-up shared bucket (group at its cap).
+        $limiter = new RecordingRateLimiter(sharedDenyForIpKeys: true);
+        $sub = $this->subscriberWith($limiter);
 
-        // Same IP, authenticated health: a different bucket group, so not limited.
-        $ready = $this->makeEvent('/canary/health/ready', token: self::MONITORING_TOKEN);
-        $sub->onKernelRequest($ready);
-        self::assertFalse($ready->hasResponse());
+        $event = $this->makeEvent('/canary/cache/opcache', token: self::CACHE_TOKEN);
+        $sub->onKernelRequest($event);
+
+        self::assertFalse($event->hasResponse(), 'Passed via the token bucket');
+        self::assertCount(2, $limiter->keys);
+        self::assertSame('mutation:127.0.0.1', $limiter->keys[0]);
+        self::assertMatchesRegularExpression('/^token:mutation:[0-9a-f]+$/', $limiter->keys[1]);
+    }
+
+    #[Test]
+    public function with_the_file_limiter_a_full_group_does_not_lock_out_a_caller_with_a_token(): void
+    {
+        $dir = sys_get_temp_dir() . '/canary-guard-' . uniqid();
+        $sub = $this->subscriberWith(new FileBasedRateLimiter($dir, 1), rateLimit: 1);
+
+        try {
+            // 198.51.100.1 takes the group's only bucket; .2 and .3 share the overflow bucket.
+            foreach (['198.51.100.1' => 401, '198.51.100.2' => 401, '198.51.100.3' => 429] as $ip => $status) {
+                $event = $this->makeEvent('/canary/cache/opcache', ip: $ip);
+                $sub->onKernelRequest($event);
+                self::assertSame($status, $event->getResponse()?->getStatusCode(), $ip);
+            }
+
+            // A new caller with a valid token still gets through, once (limit 1).
+            $event = $this->makeEvent('/canary/cache/opcache', ip: '203.0.113.9', token: self::CACHE_TOKEN);
+            $sub->onKernelRequest($event);
+            self::assertFalse($event->hasResponse());
+
+            $again = $this->makeEvent('/canary/cache/opcache', ip: '203.0.113.10', token: self::CACHE_TOKEN);
+            $sub->onKernelRequest($again);
+            self::assertSame(429, $again->getResponse()?->getStatusCode(), 'The token bucket is limited too');
+        } finally {
+            array_map('unlink', glob($dir . '/*') ?: []);
+            @unlink($dir . '/_state');
+            @rmdir($dir);
+        }
+    }
+
+    #[Test]
+    public function callers_without_a_valid_token_stay_in_the_used_up_shared_bucket(): void
+    {
+        $limiter = new RecordingRateLimiter(sharedDenyForIpKeys: true);
+        $sub = $this->subscriberWith($limiter);
+
+        foreach ([null, 'wrong-token-' . str_repeat('x', 64), self::MONITORING_TOKEN] as $token) {
+            $event = $this->makeEvent('/canary/cache/opcache', token: $token);
+            $sub->onKernelRequest($event);
+            self::assertSame(429, $event->getResponse()?->getStatusCode());
+        }
+        self::assertSame(['mutation:127.0.0.1', 'mutation:127.0.0.1', 'mutation:127.0.0.1'], $limiter->keys, 'No token bucket without a valid token for the scope');
+    }
+
+    #[Test]
+    public function a_caller_over_its_own_limit_gets_no_token_bucket(): void
+    {
+        // Denied in its own bucket (not shared): the token does not help.
+        $limiter = new RecordingRateLimiter(ownDenyForIpKeys: true);
+        $sub = $this->subscriberWith($limiter);
+
+        $event = $this->makeEvent('/canary/cache/opcache', token: self::CACHE_TOKEN);
+        $sub->onKernelRequest($event);
+
+        self::assertSame(429, $event->getResponse()?->getStatusCode());
+        self::assertSame(['mutation:127.0.0.1'], $limiter->keys);
     }
 
     #[Test]
@@ -436,5 +521,36 @@ final class RequestGuardSubscriberTest extends TestCase
         } finally {
             ini_set('error_log', $previous === false ? '' : $previous);
         }
+    }
+}
+
+/**
+ * Records the keys it is asked about. Per-IP keys ("<group>:<ip>") can be
+ * denied as if counted in a used-up shared bucket or in the caller's own one;
+ * every other key is allowed.
+ */
+final class RecordingRateLimiter implements RateLimiterInterface
+{
+    /** @var list<string> */
+    public array $keys = [];
+
+    public function __construct(
+        private readonly bool $sharedDenyForIpKeys = false,
+        private readonly bool $ownDenyForIpKeys = false,
+    ) {}
+
+    public function check(string $key, int $limit): RateLimitResult
+    {
+        $this->keys[] = $key;
+        if (!str_starts_with($key, RequestGuardSubscriber::TOKEN_BUCKET_GROUP . ':')) {
+            if ($this->sharedDenyForIpKeys) {
+                return RateLimitResult::deny(30, shared: true);
+            }
+            if ($this->ownDenyForIpKeys) {
+                return RateLimitResult::deny(30);
+            }
+        }
+
+        return RateLimitResult::allow($limit - 1);
     }
 }

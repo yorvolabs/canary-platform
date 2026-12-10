@@ -67,15 +67,15 @@ A request that passes all checks goes to the controller, which decides the statu
 Points worth knowing:
 
 - **Failed attempts count toward the rate limit.** The rate limit runs before the token check, so every request that passes the allowlist uses one request of the limit for its group and IP, whether its token is right or wrong. Once an IP gets `429`, all its requests in that group are refused until the window frees up, whatever the token.
-- **The allowlist runs before the rate limit.** Requests from IPs outside the allowlist are refused without touching the rate limiter: they create or update no rate-limit state. Public liveness is the one exception (see below).
+- **The allowlist runs before the rate limit.** Requests from IPs outside the allowlist are refused without touching the rate limiter: they create or update no rate-limit state. Public liveness skips the allowlist but keeps no rate-limit state either (see below).
 - **What the `404` does and does not hide.** A disabled group and a path that matches no group get the same `404`, so a caller cannot tell them apart, and code in a disabled group is never reached. It does not hide which groups are enabled (an enabled group answers `401` without a token), nor that Canary is installed: the `404` is Canary's own JSON error with `X-Canary-RequestId`, not the host application's error page.
 - **`ADMIN` satisfies every scope.** All other scopes are matched exactly.
 
 ### Public liveness
 
-With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist.
+With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2 to 5: it needs no token, works over plain HTTP, ignores the IP allowlist and is not rate limited.
 
-Checks 1 and 4 still apply. It is rate limited with the `/health/*` limit, in buckets of its own, separate from those of allowlisted callers; like `/health/*`, it is allowed if the rate limiter cannot use its storage. Passed public liveness requests are not audited. See [Configuration: Probes](configuration.md#probes).
+Check 1 still applies. It keeps no rate-limit state, since it does no work and always gives the same answer. Passed public liveness requests are not audited. See [Configuration: Probes](configuration.md#probes).
 
 ### Audit coverage
 
@@ -128,9 +128,8 @@ Rate limits apply per client IP (IPv6: per /64 network) and endpoint group, over
 |---|---|---|---|
 | health | `/health/*` | `CANARY_RATE_LIMIT_HEALTH` | 60 per minute |
 | mutation | `/cache/*`, `/diag/*`, `/deploy/*` | `CANARY_RATE_LIMIT_MUTATION` | 10 per minute |
-| public liveness | `/health/live` without token | `CANARY_RATE_LIMIT_HEALTH` | 60 per minute |
 
-A refused request gets `429` with `Retry-After: <seconds>`. Storage, cleanup and the per-group bucket cap of the default rate limiter are described in [Configuration: Rate limiting](configuration.md#rate-limiting).
+Public liveness is not rate limited. A refused request gets `429` with `Retry-After: <seconds>`. Storage, cleanup and the per-group bucket cap of the default rate limiter are described in [Configuration: Rate limiting](configuration.md#rate-limiting).
 
 ## Security headers
 

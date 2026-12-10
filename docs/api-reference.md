@@ -120,7 +120,7 @@ Scope `MONITORING`, feature group `health`, rate-limit group `health`.
 
 Liveness probe. Confirms that PHP answers requests; checks no dependencies.
 
-**Public liveness:** with `CANARY_PUBLIC_LIVENESS=true`, `GET` and `HEAD` on this path need no token and skip the HTTPS and IP allowlist checks. Rate limiting still applies. See [Configuration](configuration.md#probes).
+**Public liveness:** with `CANARY_PUBLIC_LIVENESS=true`, `GET` and `HEAD` on this path need no token and skip the HTTPS, IP allowlist and rate limit checks. See [Configuration](configuration.md#probes).
 
 **Parameters:** none.
 
@@ -816,7 +816,7 @@ Usage of the default file-based rate limiter over the last 60 seconds.
 |---|---|
 | `configured` | Limits per minute for the `health` and `mutation` groups |
 | `active_buckets` | Buckets (one per group and client IP) with at least one request in the window |
-| `active_buckets_by_group` | `active_buckets` per group: `health`, `mutation`, and `public` for [public liveness](#get-canaryhealthlive). Groups without active buckets are left out |
+| `active_buckets_by_group` | `active_buckets` per group: `health`, `mutation`, and `token` for callers counted by token while their group's shared bucket is used up (see [Rate limiting](configuration.md#rate-limiting)). Groups without active buckets are left out |
 | `max_buckets_per_group` | Bucket cap per group (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`) |
 | `overflow_in_use` | Groups that reached the bucket cap, where requests from new client IPs share one bucket. See [Rate limiting](configuration.md#rate-limiting) |
 | `total_hits_last_minute` | Requests counted in the window, over all buckets |

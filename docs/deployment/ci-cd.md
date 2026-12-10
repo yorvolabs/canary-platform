@@ -190,7 +190,7 @@ Kubernetes sends traffic to a new pod only once its readiness probe passes. Plai
 
 Use instead:
 
-- **Liveness:** set `CANARY_PUBLIC_LIVENESS=true`. `GET /canary/health/live` then needs no token, works over HTTP and ignores the IP allowlist. It is still rate limited. See [Configuration](../configuration.md#probes).
+- **Liveness:** set `CANARY_PUBLIC_LIVENESS=true`. `GET /canary/health/live` then needs no token, works over HTTP and ignores the IP allowlist. It is not rate limited. See [Configuration](../configuration.md#probes).
 - **Readiness:** run `bin/console canary:health:ready` as an `exec` probe. It runs the same checks as `GET /canary/health/ready`, in-process without HTTP, and exits with `1` when one fails (`warn` exits with `0`).
 
 ```yaml

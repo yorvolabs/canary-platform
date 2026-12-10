@@ -195,13 +195,19 @@ final class FileBasedRateLimiterTest extends TestCase
         self::assertTrue($limiter->check('mutation:192.0.2.1', 2)->allowed);
         self::assertTrue($limiter->check('mutation:192.0.2.2', 2)->allowed);
 
-        // Cap reached: .3 and .4 share the overflow bucket (limit 2).
-        self::assertTrue($limiter->check('mutation:192.0.2.3', 2)->allowed);
-        self::assertTrue($limiter->check('mutation:192.0.2.4', 2)->allowed);
-        self::assertFalse($limiter->check('mutation:192.0.2.5', 2)->allowed, 'The overflow bucket is limited');
+        self::assertFalse($limiter->check('mutation:192.0.2.1', 2)->shared, 'Own bucket');
 
-        // Callers that already had a bucket keep it.
-        self::assertTrue($limiter->check('mutation:192.0.2.1', 2)->allowed);
+        // Cap reached: .3 and .4 share the overflow bucket (limit 2).
+        $overflow = $limiter->check('mutation:192.0.2.3', 2);
+        self::assertTrue($overflow->allowed);
+        self::assertTrue($overflow->shared, 'Overflow bucket');
+        self::assertTrue($limiter->check('mutation:192.0.2.4', 2)->allowed);
+        $denied = $limiter->check('mutation:192.0.2.5', 2);
+        self::assertFalse($denied->allowed, 'The overflow bucket is limited');
+        self::assertTrue($denied->shared);
+
+        // Callers that already had a bucket keep it (.1 used 2 of 2 above).
+        self::assertFalse($limiter->check('mutation:192.0.2.1', 2)->shared);
 
         self::assertSame(3, $this->bucketCount(), 'Two buckets plus the overflow bucket');
     }

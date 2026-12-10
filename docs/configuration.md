@@ -95,7 +95,7 @@ Behind a reverse proxy or load balancer, Canary sees the client IP only if Symfo
 
 | Env var | Admin key | Default | Applies to |
 |---|---|---|---|
-| `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | `/health/*` (and [public liveness](#probes)) |
+| `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | `/health/*` (except [public liveness](#probes), which is not rate limited) |
 | `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | `/cache/*`, `/diag/*` and `/deploy/*` |
 
 Values are requests per minute, counted per client IP (IPv6: per /64 network) and endpoint group, over a sliding 60-second window. Each limit must be a whole number of at least 1; an empty value means the default. Any other value (`0`, `abc`) is a configuration error, like a token that is too short.
@@ -110,7 +110,7 @@ The Shopware plugin stores the counters as JSON files in `var/canary/rate-limit/
 
 - There is one file per endpoint group and client IP. The groups are health, mutation (cache, diagnostics and deploy) and public liveness.
 - Files without a request in the last two minutes are deleted automatically, so a client that calls once a minute keeps its file.
-- Each group has its own cap of 10,000 files (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument). When a group is at its cap, requests from new IPs share one bucket for that group, limited like any other bucket; callers that already have a bucket keep it. One group reaching its cap does not affect the others. The [admin](admin-ui.md#tools) rate-limit stats (`overflow_in_use`) show which groups are sharing that bucket.
+- Each group has its own cap of 10,000 files (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument). When a group is at its cap, requests from new IPs share one bucket for that group, limited like any other bucket; callers that already have a bucket keep it. When that shared bucket is used up, a request with a valid token for the endpoint is counted in a bucket of its own, keyed by the token (key group `token`), instead of being refused. One group reaching its cap does not affect the others. The [admin](admin-ui.md#tools) rate-limit stats (`overflow_in_use`) show which groups are sharing that bucket.
 - If the storage cannot be used (the directory or a file cannot be opened, read, written, or locked within two seconds), `/health/*` is still served and the other groups answer `503 Service Unavailable`.
 
 For high-traffic deployments, implement a custom `RateLimiterInterface`, for example backed by Redis. See [Extending: New Bridge](extending/new-bridge.md#custom-rate-limiter).
@@ -182,7 +182,7 @@ A disabled group answers `404 Not Found` before any other check, and the request
 Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint:
 
 - It returns only `{"status": "alive"}`. Anyone who can reach it learns that Canary is installed under this prefix.
-- It is still rate limited with the `/health/*` limit, in buckets of its own, separate from those of allowlisted callers.
+- It is not rate limited and keeps no rate-limit state: it does no work and always gives the same answer.
 - Successful anonymous calls are not written to the audit log.
 - Every other endpoint, `/health/ready` included, still requires a token.
 
