@@ -2,7 +2,13 @@ name: Release
 
 # Creates the GitHub release for a version tag, as a draft, with the notes built
 # from the two package CHANGELOGs (.github/release-notes.py). Darko reads the
-# draft, writes the one-line summary if it is still a placeholder, and publishes.
+# draft and publishes it.
+#
+# The summary line at the top comes from a "### Summary" section in the
+# version's CHANGELOG section (write it when moving Unreleased to the version),
+# or from the manual run's input. Without either, the draft starts with an
+# invisible placeholder and the run shows a warning: write the line in the
+# draft before publishing.
 #
 # - Tag push (vX.Y.Z): runs once CI has passed on the tagged commit, on main.
 # - Manual run: for a tag that is already pushed (e.g. one from before this
