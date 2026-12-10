@@ -22,6 +22,7 @@ const DEMO = {
             shop_carts_active:          91,
             shop_queue_depth:          120,
             shop_queue_failed:           0,
+            shop_queue_up:               1,
             shop_revenue_total:       3847.50,
             shop_newsletter_subscribers: 2341,
             shop_products_count:       891,
@@ -48,6 +49,7 @@ const DEMO = {
         ],
     },
     diagQueue: {
+        transports: { pending: 120, failed: 0, failure_transport: 'failed', counts: { async: 120, failed: 0 } },
         queues: [
             { name: 'async',  depth: 120, oldest_age_seconds: 340 },
             { name: 'failed', depth: 0,   oldest_age_seconds: null },
@@ -214,11 +216,39 @@ Component.register('canary-overview', {
             return this.readiness.checks.filter((c) => c.status === 'pass').length;
         },
 
+        // Pending messages: from Messenger (`transports`, any transport) when it
+        // could be read, else the Doctrine table (`queues`). null = unknown, shown
+        // as a dash: an unreadable queue must not look empty.
         totalPendingDepth() {
-            if (!this.diagQueue || !this.diagQueue.queues) return 0;
-            return this.diagQueue.queues
-                .filter((q) => q.name !== 'failed')
-                .reduce((sum, q) => sum + (q.depth || 0), 0);
+            if (!this.diagQueue) return null;
+            const transports = this.diagQueue.transports;
+            if (transports && typeof transports.pending === 'number') return transports.pending;
+
+            const queues = (this.diagQueue.queues || []).filter((q) => q.name !== 'failed');
+            if (queues.some((q) => q.depth === null)) return null;
+            if (queues.length === 0 && transports && transports.error) return null;
+            return queues.reduce((sum, q) => sum + q.depth, 0);
+        },
+
+        // Failed messages: null when the count could not be read.
+        failedCount() {
+            if (!this.diagQueue || !this.diagQueue.failed) return null;
+            const count = this.diagQueue.failed.count;
+            return typeof count === 'number' ? count : null;
+        },
+
+        // Rows for "Breakdown by Queue": the Doctrine table's queues, or, with
+        // other transports (Redis, AMQP), the count per Messenger transport.
+        queueRows() {
+            if (!this.diagQueue) return [];
+            const queues = this.diagQueue.queues || [];
+            if (queues.length > 0) return queues;
+
+            const transports = this.diagQueue.transports;
+            if (!transports || !transports.counts) return [];
+            return Object.keys(transports.counts)
+                .filter((name) => name !== transports.failure_transport)
+                .map((name) => ({ name, depth: transports.counts[name], oldest_age_seconds: null }));
         },
 
         oldestPendingSeconds() {
@@ -242,14 +272,34 @@ Component.register('canary-overview', {
             };
         },
 
+        // Queue counts from the metrics endpoint. Since 1.4.0 it leaves them out
+        // (and sets shop_queue_up to 0) when the queue cannot be read: null here,
+        // shown as a dash, never as 0.
+        metricsQueueFailed() {
+            const value = this.metrics && this.metrics.metrics ? this.metrics.metrics.shop_queue_failed : undefined;
+            return typeof value === 'number' ? value : null;
+        },
+
+        metricsQueuePending() {
+            const value = this.metrics && this.metrics.metrics ? this.metrics.metrics.shop_queue_depth : undefined;
+            return typeof value === 'number' ? value : null;
+        },
+
         queueHealthStatus() {
-            const failed  = this.metrics ? (this.metrics.metrics.shop_queue_failed || 0) : null;
-            const pending = this.metrics ? (this.metrics.metrics.shop_queue_depth  || 0) : null;
+            const failed  = this.metricsQueueFailed;
+            const pending = this.metricsQueuePending;
             const workers = this.diagQueue ? this.diagQueue.workers.detected : null;
             const oldest  = this.oldestPendingSeconds;
 
-            if (failed === null && pending === null) {
+            if (!this.metrics) {
                 return { status: 'unknown', label: 'Loading', description: '', dotColor: '#94a3b8', pillBg: 'rgba(148,163,184,0.15)', pillColor: '#94a3b8', pillBorder: 'rgba(148,163,184,0.3)' };
+            }
+            if (failed === null || pending === null) {
+                return {
+                    status: 'unknown', label: 'Queue Unreadable',
+                    description: 'The message queue could not be read, so its counts are unknown. Check the queue transport and the Queue tab.',
+                    dotColor: '#fbbf24', pillBg: 'rgba(251,191,36,0.15)', pillColor: '#fbbf24', pillBorder: 'rgba(251,191,36,0.3)',
+                };
             }
             if (failed > 0) {
                 return {

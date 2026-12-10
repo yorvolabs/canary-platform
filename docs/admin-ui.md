@@ -42,8 +42,10 @@ The main dashboard. Refreshes on demand via the reload button.
 
 Real-time queue health.
 
-- **Queue Depth** — Per-queue depth with the age of the oldest message. Green / orange / red thresholds based on `CANARY_DEPLOY_QUEUE_THRESHOLD`.
-- **Failed Messages** — Dead-letter count and timestamp of the oldest failure.
+- **Queue Depth** — Pending messages across every Messenger transport (Doctrine, Redis, AMQP), and a breakdown: per queue with the age of the oldest message (Doctrine transport), or per transport (other transports, without ages). Green / orange / red thresholds based on `CANARY_DEPLOY_QUEUE_THRESHOLD`.
+- **Failed Messages** — Count of messages in the failure transport, and the timestamp of the oldest failure (Doctrine transport only).
+
+A count that cannot be read shows `—`, never `0`. On the Overview, the queue card then says **Queue Unreadable**.
 - **Worker Detection** — Binary status showing whether a worker process is detected via `/proc` (Linux only).
 
 ---

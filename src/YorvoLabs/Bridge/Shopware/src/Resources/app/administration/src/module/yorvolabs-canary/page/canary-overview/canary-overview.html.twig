@@ -216,16 +216,20 @@
                             {# Failed — hero, most critical #}
                             <div class="co-metric--hero">
                                 <div class="co-metric__label">Failed</div>
-                                <div :style="{ fontSize:'42px', fontWeight:'800', lineHeight:'1', letterSpacing:'-1.5px', color: metrics.metrics.shop_queue_failed > 0 ? '#dc2626' : '#16a34a' }"
-                                     v-text="metrics.metrics.shop_queue_failed"></div>
+                                <div v-if="metricsQueueFailed !== null"
+                                     :style="{ fontSize:'42px', fontWeight:'800', lineHeight:'1', letterSpacing:'-1.5px', color: metricsQueueFailed > 0 ? '#dc2626' : '#16a34a' }"
+                                     v-text="metricsQueueFailed"></div>
+                                <div v-else style="font-size:42px; font-weight:800; line-height:1; color:#cbd5e1;">—</div>
                                 <div class="co-metric__sublabel">dead-letter queue</div>
                             </div>
 
                             {# Pending #}
                             <div class="co-metric--mid">
                                 <div class="co-metric__label">Pending</div>
-                                <div :style="{ fontSize:'34px', fontWeight:'800', lineHeight:'1', color: metrics.metrics.shop_queue_depth > 100 ? '#d97706' : metrics.metrics.shop_queue_depth > 0 ? '#0f172a' : '#16a34a' }"
-                                     v-text="metrics.metrics.shop_queue_depth"></div>
+                                <div v-if="metricsQueuePending !== null"
+                                     :style="{ fontSize:'34px', fontWeight:'800', lineHeight:'1', color: metricsQueuePending > 100 ? '#d97706' : metricsQueuePending > 0 ? '#0f172a' : '#16a34a' }"
+                                     v-text="metricsQueuePending"></div>
+                                <div v-else style="font-size:34px; font-weight:800; line-height:1; color:#cbd5e1;">—</div>
                                 <div class="co-metric__sublabel">awaiting processing</div>
                             </div>
 
@@ -518,16 +522,20 @@
                             {# Pending — hero #}
                             <div class="co-metric--hero">
                                 <div class="co-metric__label">Pending</div>
-                                <div :style="{ fontSize:'42px', fontWeight:'800', lineHeight:'1', letterSpacing:'-1.5px', color: totalPendingDepth === 0 ? '#16a34a' : totalPendingDepth < 50 ? '#d97706' : '#dc2626' }"
+                                <div v-if="totalPendingDepth !== null"
+                                     :style="{ fontSize:'42px', fontWeight:'800', lineHeight:'1', letterSpacing:'-1.5px', color: totalPendingDepth === 0 ? '#16a34a' : totalPendingDepth < 50 ? '#d97706' : '#dc2626' }"
                                      v-text="totalPendingDepth"></div>
+                                <div v-else style="font-size:42px; font-weight:800; line-height:1; color:var(--color-gray-300,#cbd5e1);">—</div>
                                 <div class="co-metric__sublabel">messages queued</div>
                             </div>
 
                             {# Failed #}
                             <div class="co-metric--mid">
                                 <div class="co-metric__label">Failed</div>
-                                <div :style="{ fontSize:'34px', fontWeight:'800', lineHeight:'1', color: diagQueue.failed.count > 0 ? '#dc2626' : '#16a34a' }"
-                                     v-text="diagQueue.failed.count"></div>
+                                <div v-if="failedCount !== null"
+                                     :style="{ fontSize:'34px', fontWeight:'800', lineHeight:'1', color: failedCount > 0 ? '#dc2626' : '#16a34a' }"
+                                     v-text="failedCount"></div>
+                                <div v-else style="font-size:34px; font-weight:800; line-height:1; color:var(--color-gray-300,#cbd5e1);">—</div>
                                 <div class="co-metric__sublabel">dead-letter</div>
                             </div>
 
@@ -547,12 +555,14 @@
                         {# Per-queue breakdown #}
                         <div style="border-top:1px solid var(--color-gray-100,#f1f5f9); padding-top:20px;">
                             <div class="co-section-header">Breakdown by Queue</div>
-                            <div v-for="q in diagQueue.queues" :key="q.name" class="co-queue-row">
+                            <div v-for="q in queueRows" :key="q.name" class="co-queue-row">
                                 <div class="co-queue-name" v-text="q.name"></div>
                                 <div style="display:flex; align-items:center; gap:6px;">
                                     <span class="co-queue-stat-label">Depth</span>
-                                    <span :style="{ fontSize:'14px', fontWeight:'700', minWidth:'30px', textAlign:'right', color: q.depth > 0 ? '#d97706' : '#16a34a' }"
+                                    <span v-if="q.depth !== null"
+                                          :style="{ fontSize:'14px', fontWeight:'700', minWidth:'30px', textAlign:'right', color: q.depth > 0 ? '#d97706' : '#16a34a' }"
                                           v-text="q.depth"></span>
+                                    <span v-else style="font-size:14px; font-weight:700; min-width:30px; text-align:right; color:var(--color-gray-300,#cbd5e1);">—</span>
                                 </div>
                                 <span class="co-divider"></span>
                                 <div style="display:flex; align-items:center; gap:6px;">
