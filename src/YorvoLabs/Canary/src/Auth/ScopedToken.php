@@ -85,6 +85,30 @@ final class ScopedToken
     }
 
     /**
+     * Whether the token looks hand-made rather than random: fewer than 8
+     * distinct characters, or an 8-character sequence that occurs twice (which
+     * also catches runs of one character). A random token, e.g. 64 hex
+     * characters from random_bytes(32), practically never matches.
+     */
+    public function looksWeak(): bool
+    {
+        if (count(count_chars($this->token, 1)) < 8) {
+            return true;
+        }
+
+        $seen = [];
+        for ($i = 0, $n = strlen($this->token) - 7; $i < $n; $i++) {
+            $chunk = substr($this->token, $i, 8);
+            if (isset($seen[$chunk])) {
+                return true;
+            }
+            $seen[$chunk] = true;
+        }
+
+        return false;
+    }
+
+    /**
      * Identifies the token in the audit log without revealing it: the first
      * 12 hex characters of its SHA-256 hash. Lets operators see which token a
      * request used, e.g. whether the old one is still in use during rotation.

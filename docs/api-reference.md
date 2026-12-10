@@ -612,7 +612,7 @@ Snapshot of the Shopware system config keys in a namespace, plus the built-in co
 }
 ```
 
-`validation[]` has `name`, `pass`, and `message` and `detail` when the check set them. Built-in checks: `app_env`, `queue_transport`, `mailer_transport`, plus any [custom diagnostic checks](extending/diagnostic-checks.md).
+`validation[]` has `name`, `pass`, and `message` and `detail` when the check set them. Built-in checks: `app_env`, `queue_transport`, `mailer_transport`, `token_strength`, plus any [custom diagnostic checks](extending/diagnostic-checks.md).
 
 ### `GET /canary/diag/logs`
 

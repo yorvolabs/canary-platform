@@ -214,6 +214,11 @@
         </service>
 
         <!-- Built-in diagnostic checks -->
+        <service id="YorvoLabs\Canary\Diagnostics\TokenStrengthCheck">
+            <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
+            <tag name="canary.diagnostic"/>
+        </service>
+
         <service id="YorvoLabs\Canary\Bridge\Shopware\Diagnostics\AppEnvCheck">
             <argument>%kernel.environment%</argument>
             <tag name="canary.diagnostic"/>

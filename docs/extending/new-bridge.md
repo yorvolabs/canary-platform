@@ -335,7 +335,7 @@ The contract:
 - `$key` is `{group}:{ip}`, e.g. `health:192.0.2.1` or `mutation:2001:db8:1:2::/64`, with the group `health` or `mutation`; IPv6 addresses are keyed per /64. A second form, `token:{group}:{token fingerprint}`, is used as described below.
 - `$limit` is the number of requests allowed per minute.
 - Return `RateLimitResult::allow($remaining)` or `RateLimitResult::deny($retryAfterSeconds)`; the guard sends the latter as `429` with `Retry-After`.
-- If your limiter counts some callers in a bucket shared with others (as `FileBasedRateLimiter` does for a group at its cap), pass `shared: true` to `allow()`/`deny()` for those results. When such a request is denied and carries a valid token, the guard checks again with the key `token:{group}:{token fingerprint}`, so the caller gets a bucket of its own. A limiter without shared buckets leaves `shared` at `false`.
+- If your limiter counts some callers in a bucket shared with others (as `FileBasedRateLimiter` does for a group at its cap), pass `shared: true` to `allow()`/`deny()` for those results. When such a request is denied and carries a token, the guard first counts the token check under the key `authtry:{group}` (limit: the group's rate limit times the number of tokens that open it), and, if that is allowed and the token is valid, checks again with the key `token:{group}:{token fingerprint}`, so the caller gets a bucket of its own. A limiter without shared buckets leaves `shared` at `false`.
 - If the limiter cannot read or write its state, throw `RateLimiterUnavailableException`; do not allow or deny. The guard then still serves `/health/*` and answers `503` for the other groups.
 
 Point the alias at your class:

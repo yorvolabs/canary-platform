@@ -398,9 +398,10 @@ final class RequestGuardSubscriberTest extends TestCase
         $sub->onKernelRequest($event);
 
         self::assertFalse($event->hasResponse(), 'Passed via the token bucket');
-        self::assertCount(2, $limiter->keys);
+        self::assertCount(3, $limiter->keys);
         self::assertSame('mutation:127.0.0.1', $limiter->keys[0]);
-        self::assertMatchesRegularExpression('/^token:mutation:[0-9a-f]+$/', $limiter->keys[1]);
+        self::assertSame('authtry:mutation', $limiter->keys[1], 'The check is counted in the budget first');
+        self::assertMatchesRegularExpression('/^token:mutation:[0-9a-f]+$/', $limiter->keys[2]);
     }
 
     #[Test]
@@ -433,6 +434,62 @@ final class RequestGuardSubscriberTest extends TestCase
     }
 
     #[Test]
+    public function token_checks_in_a_full_group_are_limited_by_a_budget(): void
+    {
+        $dir = sys_get_temp_dir() . '/canary-guard-' . uniqid();
+        $limiter = new RecordingRateLimiter(inner: new FileBasedRateLimiter($dir, 1));
+        // Limit 1, one CACHE token and no ADMIN token: the budget is 1 check per minute.
+        $sub = $this->subscriberWith($limiter, rateLimit: 1);
+
+        try {
+            // Fill the group: one own bucket, then the shared bucket is used up.
+            foreach (['198.51.100.1', '198.51.100.2', '198.51.100.3'] as $ip) {
+                $sub->onKernelRequest($this->makeEvent('/canary/cache/opcache', ip: $ip));
+            }
+
+            // Many wrong guesses from new addresses: only the first is checked.
+            for ($i = 0; $i < 20; $i++) {
+                $event = $this->makeEvent('/canary/cache/opcache', ip: '203.0.113.' . $i, token: 'guess-' . $i . '-' . str_repeat('x', 64));
+                $sub->onKernelRequest($event);
+                self::assertSame(429, $event->getResponse()?->getStatusCode());
+            }
+
+            // With the budget used up, even the right token is not checked.
+            $valid = $this->makeEvent('/canary/cache/opcache', ip: '203.0.113.200', token: self::CACHE_TOKEN);
+            $sub->onKernelRequest($valid);
+            self::assertSame(429, $valid->getResponse()?->getStatusCode());
+
+            self::assertSame(21, count(array_filter($limiter->keys, static fn(string $k): bool => $k === 'authtry:mutation')), 'The budget is consulted for each request with a token in this state');
+            self::assertSame([], array_values(array_filter($limiter->keys, static fn(string $k): bool => str_starts_with($k, 'token:'))), 'No token passed, so no token bucket');
+        } finally {
+            array_map('unlink', glob($dir . '/*') ?: []);
+            @unlink($dir . '/_state');
+            @rmdir($dir);
+        }
+    }
+
+    #[Test]
+    public function the_token_check_budget_grows_with_the_number_of_tokens(): void
+    {
+        $limiter = new RecordingRateLimiter(sharedDenyForIpKeys: true);
+        $sub = new RequestGuardSubscriber(
+            Options::fromArray(['APP_ENV' => 'dev', 'CANARY_RATE_LIMIT_MUTATION' => 7]),
+            new TokenAuthenticator([
+                TokenScope::CACHE->value => ScopedToken::fromEnv(TokenScope::CACHE, self::CACHE_TOKEN),
+            ]),
+            new IpAllowlistChecker([]),
+            $limiter,
+            new ResponseFactory(),
+            new class implements AuditLoggerInterface {
+                public function log(AuditRecord $record): void {}
+            },
+        );
+        $sub->onKernelRequest($this->makeEvent('/canary/cache/opcache', token: self::CACHE_TOKEN));
+
+        self::assertSame(['authtry:mutation' => 7], array_intersect_key($limiter->limits, ['authtry:mutation' => true]), 'Rate limit 7 × one token (Options built without tokens counts as 1)');
+    }
+
+    #[Test]
     public function callers_without_a_valid_token_stay_in_the_used_up_shared_bucket(): void
     {
         $limiter = new RecordingRateLimiter(sharedDenyForIpKeys: true);
@@ -443,7 +500,11 @@ final class RequestGuardSubscriberTest extends TestCase
             $sub->onKernelRequest($event);
             self::assertSame(429, $event->getResponse()?->getStatusCode());
         }
-        self::assertSame(['mutation:127.0.0.1', 'mutation:127.0.0.1', 'mutation:127.0.0.1'], $limiter->keys, 'No token bucket without a valid token for the scope');
+        self::assertSame(
+            ['mutation:127.0.0.1', 'mutation:127.0.0.1', 'authtry:mutation', 'mutation:127.0.0.1', 'authtry:mutation'],
+            $limiter->keys,
+            'No budget is used without a token, and no token bucket without a valid token for the scope',
+        );
     }
 
     #[Test]
@@ -534,15 +595,24 @@ final class RecordingRateLimiter implements RateLimiterInterface
     /** @var list<string> */
     public array $keys = [];
 
+    /** @var array<string, int> last limit asked for, per key */
+    public array $limits = [];
+
     public function __construct(
         private readonly bool $sharedDenyForIpKeys = false,
         private readonly bool $ownDenyForIpKeys = false,
+        private readonly RateLimiterInterface|null $inner = null,
     ) {}
 
     public function check(string $key, int $limit): RateLimitResult
     {
         $this->keys[] = $key;
-        if (!str_starts_with($key, RequestGuardSubscriber::TOKEN_BUCKET_GROUP . ':')) {
+        $this->limits[$key] = $limit;
+        if ($this->inner !== null) {
+            return $this->inner->check($key, $limit);
+        }
+        if (!str_starts_with($key, RequestGuardSubscriber::TOKEN_BUCKET_GROUP . ':')
+            && !str_starts_with($key, RequestGuardSubscriber::TOKEN_CHECK_GROUP . ':')) {
             if ($this->sharedDenyForIpKeys) {
                 return RateLimitResult::deny(30, shared: true);
             }

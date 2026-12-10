@@ -92,6 +92,15 @@ final class TokenAuthenticator
             : AuthResult::fail(AuthFailureReason::TOKEN_INVALID);
     }
 
+    /**
+     * Whether the request carries a Bearer token at all (valid or not), i.e.
+     * whether authenticate() would compare one.
+     */
+    public function presentsToken(Request $request): bool
+    {
+        return $this->extractBearerToken($request) !== null;
+    }
+
     private function extractBearerToken(Request $request): ?string
     {
         $header = $request->headers->get('Authorization') ?? '';

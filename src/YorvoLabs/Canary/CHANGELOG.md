@@ -6,6 +6,15 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`token_strength` configuration check** (`Diagnostics\TokenStrengthCheck`): fails when a configured token looks hand-made rather than random (fewer than 8 distinct characters, or a repeated 8-character sequence), naming the scopes but never the tokens. Tokens are still accepted. `ScopedToken::looksWeak()` exposes the test; generated tokens (`bin2hex(random_bytes(32))`) are not flagged.
+- `TokenAuthenticator::presentsToken()`: whether a request carries a Bearer token at all.
+
+### Changed
+
+- **Token checks are rate limited in every state.** While an endpoint group's shared rate-limit bucket is used up, the token checks made for callers in it are counted per group (key `authtry:<group>`, limit: the group's rate limit × the number of tokens that open it); once that limit is reached, requests get `429` without a token check. Requests without a token are not counted. See "Rate limiting" in `docs/configuration.md`.
+
 ## [1.5.3] — 2026-12-10
 
 ### Summary

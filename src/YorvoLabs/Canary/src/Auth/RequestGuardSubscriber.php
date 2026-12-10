@@ -35,7 +35,9 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  *      authentication, so failed token attempts consume the limit). If the
  *      limiter puts the caller in a bucket shared with other callers (its
  *      group is at the bucket cap) and that bucket is used up, a caller with a
- *      valid token is counted in a bucket of its own, keyed by the token.
+ *      valid token is counted in a bucket of its own, keyed by the token. The
+ *      token checks made in that state are limited by a per-group budget
+ *      (TOKEN_CHECK_GROUP); once it is used up, the answer is 429 unchecked.
  *      If the limiter cannot use its storage: health is allowed, other groups
  *      get 503.
  *   4. Token authentication + scope — 401 missing, 503 not configured,
@@ -83,6 +85,14 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
      * per configured token and group.
      */
     public const TOKEN_BUCKET_GROUP = 'token';
+
+    /**
+     * Rate-limit key group of the token check budget: "authtry:<group>", one
+     * bucket per endpoint group. While a group's shared bucket is used up,
+     * every token check counts against it; its limit is the group's rate limit
+     * times the number of tokens that open the group.
+     */
+    public const TOKEN_CHECK_GROUP = 'authtry';
 
     /**
      * Requests that passed every layer and still need their audit record,
@@ -184,7 +194,17 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             // Denied in a bucket shared by several callers (the group is at its
             // bucket cap): a caller with a valid token gets a bucket keyed by its
             // token instead. Callers without one stay in the shared bucket.
-            if (!$rateLimitResult->allowed && $rateLimitResult->shared) {
+            // Every token check made here is first counted in the group's
+            // check budget, so checks in this state are limited like anywhere
+            // else; once the budget is used up, no token is checked. Requests
+            // without a token compare nothing and use no budget.
+            if (!$rateLimitResult->allowed && $rateLimitResult->shared
+                && $this->authenticator->presentsToken($request)
+                && $this->rateLimiter->check(
+                    self::TOKEN_CHECK_GROUP . ':' . $resolved['rateGroup']->value,
+                    $rateLimit * max(1, $this->tokenCount($resolved['scope'])),
+                )->allowed
+            ) {
                 try {
                     $authResult = $this->authenticator->authenticate($request, $resolved['scope']);
                 } catch (TokenNotConfiguredException) {
@@ -272,6 +292,14 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             null,
             $pending['token'],
         );
+    }
+
+    /** Tokens that open endpoints of $scope: its own and the ADMIN tokens. */
+    private function tokenCount(TokenScope $scope): int
+    {
+        $count = count($this->config->getTokens($scope));
+
+        return $scope === TokenScope::ADMIN ? $count : $count + count($this->config->getTokens(TokenScope::ADMIN));
     }
 
     /**

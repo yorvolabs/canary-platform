@@ -53,7 +53,7 @@ Data is loaded when you open a tab. The **Refresh** button at the top reloads th
 
 These dashboard thresholds are fixed. The pre-deploy check uses its own, configurable thresholds (`CANARY_DEPLOY_QUEUE_THRESHOLD`, `CANARY_DEPLOY_FAILED_THRESHOLD`). **Inspect Queue** opens the Queue tab.
 
-**Configuration Checks.** The results of the diagnostic checks (built in: `app_env`, `queue_transport`, `mailer_transport`, plus any [custom ones](extending/diagnostic-checks.md)), and for each token scope whether a token is configured. Token values are never shown.
+**Configuration Checks.** The results of the diagnostic checks (built in: `app_env`, `queue_transport`, `mailer_transport`, `token_strength`, plus any [custom ones](extending/diagnostic-checks.md)), and for each token scope whether a token is configured. Token values are never shown.
 
 **Deploy Hooks.** The registered [deploy hooks](extending/deploy-hooks.md) and their phase (`pre` or `post`).
 

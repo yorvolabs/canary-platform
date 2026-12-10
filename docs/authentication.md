@@ -30,7 +30,7 @@ The header must start with exactly `Bearer ` (capital B, one space). There is no
 
 ## Token requirements
 
-- At least **64 characters**. The check measures length only, so generate tokens randomly: 32 random bytes, hex-encoded (commands below).
+- At least **64 characters**, and random: generate them (commands below), 32 random bytes, hex-encoded. Length is enforced; a token that looks hand-made (fewer than 8 distinct characters, or a repeated 8-character sequence) is reported by the `token_strength` configuration check in `/diag/config` and on the admin dashboard, but still accepted.
 - A setting can hold several tokens, comma-separated (for [rotation](#token-rotation)); each of them is accepted for its scope.
 - Tokens are stored as plain strings, in environment variables or in Shopware's `system_config` table.
 - Canary compares the presented token with every configured token, using `hash_equals()` over SHA-256 digests and without stopping at the first match. This is designed to avoid timing differences; it has not been measured.
