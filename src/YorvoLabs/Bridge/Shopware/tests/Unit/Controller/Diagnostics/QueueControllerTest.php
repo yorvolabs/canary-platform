@@ -74,18 +74,34 @@ final class QueueControllerTest extends TestCase
         $connection = $this->createStub(Connection::class);
         $connection->method('fetchFirstColumn')->willReturn([]);
         $connection->method('fetchAssociative')->willReturn([
-            'cnt'    => 2,
+            'cnt'    => 1,
             'oldest' => '2026-04-25 09:15:00',
         ]);
 
         $data = $this->invoke($connection);
 
-        self::assertSame(2, $data['failed']['count']);
+        self::assertSame(1, $data['failed']['count']);
         self::assertNotNull($data['failed']['oldest_failed_at']);
+        self::assertArrayNotHasKey('error', $data['failed']);
     }
 
     #[Test]
-    public function it_returns_zero_counts_when_db_throws(): void
+    public function it_counts_failed_messages_through_messenger_when_the_table_is_empty(): void
+    {
+        // Redis or AMQP: Shopware still creates messenger_messages, but it stays empty.
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn([]);
+        $connection->method('fetchAssociative')->willReturn(['cnt' => 0, 'oldest' => null]);
+
+        $controller = new QueueController(new ResponseFactory(), $connection, FakeTransports::stats(['async' => 0, 'failed' => 5]));
+        $data = json_decode((string) $controller(Request::create('/canary/diag/queue'))->getContent(), true)['data'];
+
+        self::assertSame(5, $data['failed']['count']);
+        self::assertNull($data['failed']['oldest_failed_at']);
+    }
+
+    #[Test]
+    public function it_keeps_the_messenger_failed_count_when_the_table_cannot_be_read(): void
     {
         $connection = $this->createStub(Connection::class);
         $connection->method('fetchFirstColumn')->willThrowException(new \RuntimeException('no table'));
@@ -94,8 +110,64 @@ final class QueueControllerTest extends TestCase
         $data = $this->invoke($connection);
 
         self::assertSame([], $data['queues']);
-        self::assertSame(0, $data['failed']['count']);
+        self::assertSame(1, $data['failed']['count']);
         self::assertNull($data['failed']['oldest_failed_at']);
+        self::assertArrayNotHasKey('error', $data['failed']);
+    }
+
+    #[Test]
+    public function it_reports_an_unknown_failed_count_as_null_with_an_error_not_zero(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willThrowException(new \RuntimeException('no table'));
+        $connection->method('fetchAssociative')->willThrowException(new \RuntimeException('no table'));
+
+        $controller = new QueueController(
+            new ResponseFactory(),
+            $connection,
+            FakeTransports::stats(['async' => 0, 'failed' => new \RuntimeException('Connection refused')]),
+        );
+        $data = json_decode((string) $controller(Request::create('/canary/diag/queue'))->getContent(), true)['data'];
+
+        self::assertNull($data['failed']['count']);
+        self::assertSame('no table', $data['failed']['error']);
+        self::assertStringContainsString('Connection refused', $data['transports']['error']);
+    }
+
+    #[Test]
+    public function it_falls_back_to_the_table_count_without_queue_statistics(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn([]);
+        $connection->method('fetchAssociative')->willReturn(['cnt' => 2, 'oldest' => '2026-04-25 09:15:00']);
+
+        $controller = new QueueController(new ResponseFactory(), $connection);
+        $data = json_decode((string) $controller(Request::create('/canary/diag/queue'))->getContent(), true)['data'];
+
+        self::assertSame(2, $data['failed']['count']);
+        self::assertSame('Queue statistics are not available', $data['transports']['error']);
+    }
+
+    #[Test]
+    public function it_reports_an_unreadable_queue_depth_as_null_with_an_error(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchFirstColumn')->willReturn(['async']);
+        $connection->method('fetchAssociative')->willReturnCallback(
+            static function (string $sql, array $params = []) {
+                if (isset($params[0]) && $params[0] === 'async') {
+                    throw new \RuntimeException('lock wait timeout');
+                }
+
+                return ['cnt' => 0, 'oldest' => null];
+            },
+        );
+
+        $data = $this->invoke($connection);
+
+        self::assertNull($data['queues'][0]['depth']);
+        self::assertNull($data['queues'][0]['oldest_age_seconds']);
+        self::assertSame('lock wait timeout', $data['queues'][0]['error']);
     }
 
     #[Test]

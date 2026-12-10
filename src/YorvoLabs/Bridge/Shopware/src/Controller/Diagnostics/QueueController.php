@@ -9,16 +9,22 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats;
+use YorvoLabs\Canary\Bridge\Shopware\Queue\QueueSnapshot;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 /**
  * GET {prefix}/diag/queue
  *
  * Reports the message count of every Messenger transport (`transports`, any
- * transport that can count), plus, for the Doctrine transport only, the depth
- * and oldest-message age per queue and the failed message count and timestamp
- * of the oldest failure from the messenger_messages table (`queues`, `failed`),
- * and a best-effort worker detection result.
+ * transport that can count), the failed message count (`failed.count`, from the
+ * failure transport through Messenger, so it is right for Doctrine, Redis and
+ * AMQP), plus, for the Doctrine transport only, the depth and oldest-message
+ * age per queue and the timestamp of the oldest failure from the
+ * messenger_messages table (`queues`, `failed.oldest_failed_at`), and a
+ * best-effort worker detection result.
+ *
+ * A count that cannot be read is null with an `error`, never 0: an unreadable
+ * queue must not look empty.
  *
  * Requires DIAGNOSTICS scope token.
  */
@@ -40,25 +46,29 @@ final class QueueController
     {
         $requestId = $request->attributes->getString('_canary_request_id') ?: null;
 
+        $snapshot = null;
+        $statsError = 'Queue statistics are not available';
+        if ($this->queueStats !== null) {
+            try {
+                $snapshot = $this->queueStats->collect();
+            } catch (\Throwable $e) {
+                $statsError = $e->getMessage();
+            }
+        }
+
         return $this->responseFactory->ok([
-            'transports' => $this->buildTransportInfo(),
+            'transports' => $this->buildTransportInfo($snapshot, $statsError),
             'queues'  => $this->buildQueueInfo(),
-            'failed'  => $this->buildFailedInfo(),
+            'failed'  => $this->buildFailedInfo($snapshot),
             'workers' => $this->detectWorkers(),
         ], $requestId);
     }
 
     /** @return array<string, mixed> */
-    private function buildTransportInfo(): array
+    private function buildTransportInfo(QueueSnapshot|null $snapshot, string $statsError): array
     {
-        if ($this->queueStats === null) {
-            return ['error' => 'Queue statistics are not available'];
-        }
-
-        try {
-            $snapshot = $this->queueStats->collect();
-        } catch (\Throwable $e) {
-            return ['error' => $e->getMessage()];
+        if ($snapshot === null) {
+            return ['error' => $statsError];
         }
 
         return [
@@ -108,9 +118,13 @@ final class QueueController
                 $oldestAt  = new \DateTimeImmutable((string) $row['oldest']);
                 $oldestAge = max(0, (int) (time() - $oldestAt->getTimestamp()));
             }
-        } catch (\Throwable) {
-            $depth     = 0;
-            $oldestAge = null;
+        } catch (\Throwable $e) {
+            return [
+                'name'               => $queueName,
+                'depth'              => null,
+                'oldest_age_seconds' => null,
+                'error'              => $e->getMessage(),
+            ];
         }
 
         return [
@@ -120,9 +134,19 @@ final class QueueController
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function buildFailedInfo(): array
+    /**
+     * The count comes from the failure transport through Messenger when it can
+     * be read; the table count is only the fallback. The oldest timestamp exists
+     * only in the Doctrine table, so it is null with other transports.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildFailedInfo(QueueSnapshot|null $snapshot): array
     {
+        $tableCount = null;
+        $oldestAt   = null;
+        $tableError = null;
+
         try {
             $row = $this->connection->fetchAssociative(
                 "SELECT COUNT(*) AS cnt, MIN(created_at) AS oldest
@@ -130,22 +154,30 @@ final class QueueController
                  WHERE queue_name = 'failed'",
             );
 
-            $count    = (int) ($row['cnt'] ?? 0);
-            $oldestAt = null;
+            $tableCount = (int) ($row['cnt'] ?? 0);
 
-            if ($count > 0 && isset($row['oldest'])) {
+            if ($tableCount > 0 && isset($row['oldest'])) {
                 $dt       = new \DateTimeImmutable((string) $row['oldest']);
                 $oldestAt = $dt->format(\DateTimeInterface::ATOM);
             }
-        } catch (\Throwable) {
-            $count    = 0;
-            $oldestAt = null;
+        } catch (\Throwable $e) {
+            $tableError = $e->getMessage();
         }
 
-        return [
+        $count = $snapshot !== null && $snapshot->failureTransport !== null
+            ? $snapshot->failed
+            : $tableCount;
+
+        $failed = [
             'count'            => $count,
             'oldest_failed_at' => $oldestAt,
         ];
+
+        if ($count === null) {
+            $failed['error'] = $tableError ?? 'Failed message count is not available';
+        }
+
+        return $failed;
     }
 
     /** @return array<string, mixed> */
