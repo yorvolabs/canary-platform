@@ -6,6 +6,29 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.1] — 2026-12-10
+
+### Summary
+
+The rate limiter keeps separate bucket limits per endpoint group and keeps a caller's bucket for two minutes, and invalid rate limits are now reported as configuration errors.
+
+### Changed
+
+- **Rate limiter.** `FileBasedRateLimiter` now applies its bucket cap (`DEFAULT_MAX_BUCKETS`, 10,000) to each endpoint group separately, each with its own shared bucket for new clients beyond the cap, so traffic in one group no longer affects the others. A bucket is kept for two minutes after its last request (was one), so a client calling once a minute keeps its own bucket. Bucket files are named `<group>.<hash>.json`; files from earlier versions are not counted and are deleted once idle. See "Rate limiting" in `docs/configuration.md`.
+- With `CANARY_PUBLIC_LIVENESS=true`, `/health/live` requests are rate limited in buckets of their own (key group `public`), with the `/health/*` limit, separate from authenticated callers.
+- The rate limiter gives up waiting for a file lock after 2 seconds and treats the storage as unavailable (`/health/*` served, `503` for the other groups).
+
+### Fixed
+
+- `CANARY_RATE_LIMIT_HEALTH` and `CANARY_RATE_LIMIT_MUTATION` accepted `0`, negative numbers and non-numbers such as `abc`, which denied every request. They must now be whole numbers of at least 1; any other value is a configuration error, like a token that is too short. An empty value means the default.
+- Concurrent first requests from one client could count against the bucket cap more than once.
+- Expired buckets were not removed, and the cap was not applied, when the storage path contained `[`, `*` or `?`.
+
+### Documentation
+
+- Configuration and authentication docs describe the per-group caps, the two-minute retention, and public liveness's separate buckets.
+- Documentation reviewed against the code and reworked: getting started with troubleshooting, a table of all settings, the request checks and every audit failure reason, a complete API reference (response format, headers, every endpoint and status code), working examples for writing a new bridge and custom checks and hooks, a production checklist, and CI/CD cache-clearing guidance. Many inaccurate details were corrected, e.g. the request ID format, the `/health/ready` and `/health/metrics` response shapes, and the Prometheus metric names (`canary_` prefix).
+
 ## [1.5.0] — 2026-12-10
 
 ### Fixed

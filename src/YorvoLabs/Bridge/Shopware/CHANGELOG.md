@@ -6,6 +6,21 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.1] — 2026-12-10
+
+### Summary
+
+The rate limiter keeps separate bucket limits per endpoint group and keeps a caller's bucket for two minutes, and invalid rate limits are now reported as configuration errors.
+
+### Changed
+
+- Requires `yorvolabs/canary` ^1.5.1: separate rate-limit bucket caps per endpoint group, two-minute bucket retention, a lock timeout, and validated rate limits (see the core changelog). A rate limit of `0` or a non-number in the plugin configuration or environment is now an error instead of denying every request.
+- Rate limit stats (`/api/_action/canary/rate-limit-stats`): new fields `active_buckets_by_group`, `max_buckets_per_group` and `overflow_in_use` (the groups at their bucket cap). The stats skip malformed bucket files instead of failing, and work when the project path contains `[`, `*` or `?`.
+
+### Documentation
+
+- README: complete feature and endpoint lists, `plugin:refresh` in the install steps, and the correct location of the plugin settings (Extensions → My extensions → Configure). The admin dashboard docs were rewritten to match the dashboard, including its permissions. See the core changelog for the rest of the documentation rework.
+
 ## [1.5.0] — 2026-12-10
 
 ### Added
