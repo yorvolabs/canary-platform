@@ -1,0 +1,114 @@
+name: Release
+
+# Creates the GitHub release for a version tag, as a draft, with the notes built
+# from the two package CHANGELOGs (.github/release-notes.py). Darko reads the
+# draft, writes the one-line summary if it is still a placeholder, and publishes.
+#
+# - Tag push (vX.Y.Z): runs once CI has passed on the tagged commit, on main.
+# - Manual run: for a tag that is already pushed (e.g. one from before this
+#   workflow), optionally with the summary line.
+#
+# It never creates or moves a tag (--verify-tag), and it never touches a release
+# that already exists, draft or published.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag, e.g. v1.4.1'
+        required: true
+      summary:
+        description: 'One-line summary for the top of the notes (optional; a placeholder otherwise)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write   # create the release
+      actions: read     # read CI's result on the tagged commit
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      SUMMARY: ${{ github.event.inputs.summary }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag
+        id: tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not a vX.Y.Z tag."; exit 1; }
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "::error::Tag $TAG does not exist."; exit 1; }
+          [ "$(git cat-file -t "$TAG")" = tag ] || { echo "::error::$TAG is a lightweight tag; release tags are annotated."; exit 1; }
+
+          sha=$(git rev-parse "$TAG^{commit}")
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$TAG ($sha) is not on main."; exit 1; }
+
+          version="${TAG#v}"
+          bridge=$(git show "$sha:src/YorvoLabs/Bridge/Shopware/composer.json" | jq -r .version)
+          [ "$bridge" = "$version" ] || { echo "::error::$TAG does not match the bridge composer.json version $bridge."; exit 1; }
+
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if the release exists
+        id: exists
+        run: |
+          if gh release view "$TAG" --json isDraft -q '"draft=\(.isDraft)"' > /tmp/release 2>/dev/null; then
+            echo "::notice::A release for $TAG already exists ($(cat /tmp/release)); leaving it as it is."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A tag alone makes no release: CI's run on the commit, as pushed to main,
+      # must have passed. Waits while that run is still going.
+      - name: Wait for CI on the tagged commit
+        if: steps.exists.outputs.skip != 'true'
+        env:
+          SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          for _ in $(seq 1 70); do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1" \
+                  --jq '.workflow_runs[0] | if . == null then "" else "\(.status) \(.conclusion) \(.html_url)" end')
+            case "$run" in
+              "completed success "*) echo "CI passed: ${run#completed success }"; exit 0 ;;
+              completed*)            echo "::error::CI on $SHA did not pass: $run. No release without it."; exit 1 ;;
+              "")                    echo "No CI run on main for $SHA yet." ;;
+              *)                     echo "CI on $SHA: $run" ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI on $SHA did not finish within 35 minutes."
+          exit 1
+
+      - name: Build the notes
+        if: steps.exists.outputs.skip != 'true'
+        # The script from this checkout, the CHANGELOGs as they are at the tag
+        # (a tag from before this workflow has no script of its own).
+        run: |
+          git worktree add -q --detach "$RUNNER_TEMP/at-tag" "$TAG"
+          CHANGELOG_ROOT="$RUNNER_TEMP/at-tag" \
+            python3 -I .github/release-notes.py "${{ steps.tag.outputs.version }}" "$SUMMARY" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the draft release
+        if: steps.exists.outputs.skip != 'true'
+        run: |
+          gh release create "$TAG" --verify-tag --draft \
+            --title "Canary ${{ steps.tag.outputs.version }}" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          echo "::notice::Draft release for $TAG created: $(gh release view "$TAG" --json url -q .url). Review it and publish."
