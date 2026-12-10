@@ -1,6 +1,6 @@
 # YorvoLabs Canary — Documentation
 
-Canary is a set of secure, auditable HTTP endpoints for health monitoring, cache management, and deployment automation in Shopware 6.6+ (and any Symfony 7.4+ application via the core library).
+Canary is a set of secure, auditable HTTP endpoints for health monitoring, cache management, and deployment automation in Shopware 6.6+ (and any Symfony 7.4 application via the core library).
 
 ## Packages
 

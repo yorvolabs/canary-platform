@@ -9,7 +9,7 @@ Secure, auditable HTTP endpoints for health monitoring, cache management, and de
 
 | Package | Description | Packagist |
 |---|---|---|
-| [`yorvolabs/canary`](src/YorvoLabs/Canary/) | Framework-agnostic core library (Symfony 7.4+) | [![Packagist](https://img.shields.io/packagist/v/yorvolabs/canary)](https://packagist.org/packages/yorvolabs/canary) |
+| [`yorvolabs/canary`](src/YorvoLabs/Canary/) | Framework-agnostic core library (Symfony 7.4) | [![Packagist](https://img.shields.io/packagist/v/yorvolabs/canary)](https://packagist.org/packages/yorvolabs/canary) |
 | [`yorvolabs/canary-bridge-shopware`](src/YorvoLabs/Bridge/Shopware/) | Shopware 6.6+ plugin | [![Packagist](https://img.shields.io/packagist/v/yorvolabs/canary-bridge-shopware)](https://packagist.org/packages/yorvolabs/canary-bridge-shopware) |
 
 ## Documentation

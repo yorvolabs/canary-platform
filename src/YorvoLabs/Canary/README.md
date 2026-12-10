@@ -23,7 +23,7 @@ This package is the framework-agnostic core: the request guard (token scopes, IP
 ## Requirements
 
 - PHP 8.2+
-- Symfony 7.4+ (`http-foundation`, `http-kernel`, `event-dispatcher`)
+- Symfony 7.4 (`http-foundation`, `http-kernel`, `event-dispatcher`)
 
 ## Installation
 
