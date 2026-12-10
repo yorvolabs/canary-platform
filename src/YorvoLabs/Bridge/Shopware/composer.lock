@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "853704960b052eac552b18453435b45c",
+    "content-hash": "399ecd501777b479df870896939bad5e",
     "packages": [
         {
             "name": "brick/math",
@@ -12154,11 +12154,11 @@
         },
         {
             "name": "yorvolabs/canary",
-            "version": "1.4.0",
+            "version": "1.4.1",
             "dist": {
                 "type": "path",
                 "url": "../../Canary",
-                "reference": "5500730a8cb995f760de1dfc912c9a3eaa7da7fd"
+                "reference": "17617256f108dda539d9ef6781eafa5b619cc0df"
             },
             "require": {
                 "php": "^8.2",

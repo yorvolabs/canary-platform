@@ -6,6 +6,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-10
+
 ### Fixed
 
 - **`GET /diag/queue` reported 0 failed messages with Redis or AMQP.** `failed.count` counted rows in the `messenger_messages` table, which Shopware creates but which stays empty with other transports. It now counts the failure transport through Symfony Messenger, like the health check, pre-deploy and metrics since 1.4.0, and uses the table only when Messenger cannot be read. `failed.oldest_failed_at` and `queues` still come from the table (Doctrine only).
@@ -15,6 +17,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `POST /cache/adapters?confirm=true` (ADMIN token) is now in the API reference. It clears the `cache.object` pool, the same pool as `POST /cache/shopware/object`.
 - The documented responses of `POST /cache/shopware` and `POST /cache/shopware/{pool}` now match what they return.
+- `docs/authentication.md` describes the public liveness exception (`CANARY_PUBLIC_LIVENESS`) in the authentication flow, and says that passing the checks does not mean `200`.
 
 ## [1.4.0] — 2026-12-04
 

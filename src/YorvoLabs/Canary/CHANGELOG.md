@@ -6,6 +6,14 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.1] — 2026-12-10
+
+No code changes. Released together with `yorvolabs/canary-bridge-shopware` 1.4.1, which fixes the failed message count of `GET /diag/queue` with Redis and AMQP (see its changelog).
+
+### Documentation
+
+- The README says Symfony 7.4, not 7.4+: the package requires `^7.4`, which excludes Symfony 8.
+
 ## [1.4.0] — 2026-12-04
 
 ### Added
