@@ -58,11 +58,13 @@ An empty value disables IP filtering. In production, setting this is strongly re
 | `CANARY_RATE_LIMIT_HEALTH` | `rateLimitHealth` | `60` | Max requests per minute for `/health/*` per IP (IPv6: per /64) |
 | `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | Max requests per minute for `/cache/*`, `/diag/*`, `/deploy/*` per IP (IPv6: per /64) |
 
+Each limit must be a whole number of at least 1; an empty value means the default. Any other value (`0`, `abc`) is a configuration error, like a token that is too short.
+
 When a limit is exceeded, the response is `429 Too Many Requests` with a `Retry-After: <seconds>` header.
 
 The limit is checked before the token, so every request that passes the IP allowlist counts, including requests with a missing or wrong token. See [Authentication flow](authentication.md#authentication-flow).
 
-The default rate limiter uses JSON files in `var/canary/rate-limit/` (requires write access), one per endpoint group and client IP. Files without a request in the last minute are deleted automatically. At most 10,000 exist at a time (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument); beyond that, requests from new IPs share one bucket per endpoint group, limited like any other, while callers that already have a bucket keep it. If the directory cannot be written, `/health/*` is still served and the other groups answer `503 Service Unavailable`. For high-traffic deployments, implement a custom `RateLimiterInterface` backed by Redis. See [Extending: New Bridge](extending/new-bridge.md#custom-rate-limiter).
+The default rate limiter uses JSON files in `var/canary/rate-limit/` (requires write access), one per endpoint group and client IP. Files without a request in the last two minutes are deleted automatically, so a client that calls once a minute keeps its file. Each group (`/health/*`, the other endpoints, and [public liveness](#probes)) has at most 10,000 files at a time (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument); beyond that, requests from new IPs share one bucket for that group, limited like any other, while callers that already have a bucket keep it. One group reaching its limit does not affect the others. The admin's rate-limit stats show which groups are sharing that bucket. If the directory cannot be written, `/health/*` is still served and the other groups answer `503 Service Unavailable`. For high-traffic deployments, implement a custom `RateLimiterInterface` backed by Redis. See [Extending: New Bridge](extending/new-bridge.md#custom-rate-limiter).
 
 ---
 
@@ -123,7 +125,7 @@ CANARY_FEATURES=
 |---|---|---|---|
 | `CANARY_PUBLIC_LIVENESS` | — (env only) | `false` | `true`: `GET /canary/health/live` answers without token, HTTPS or IP allowlist check |
 
-Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token, and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint. It still counts toward the `/health/*` rate limit, and it returns only `{"status": "alive"}`; anyone who can reach it learns that Canary is installed under this prefix. Successful anonymous calls are not written to the audit log. All other endpoints, `/health/ready` included, keep requiring a token.
+Kubernetes `httpGet` probes and most load balancer health checks cannot send a bearer token, and call the pod over plain HTTP. With `CANARY_PUBLIC_LIVENESS=true` they can call the liveness endpoint. It is still rate limited with the `/health/*` limit, in buckets of its own, so anonymous callers cannot affect the rate limits of allowlisted callers. It returns only `{"status": "alive"}`; anyone who can reach it learns that Canary is installed under this prefix. Successful anonymous calls are not written to the audit log. All other endpoints, `/health/ready` included, keep requiring a token.
 
 In Shopware, `/health/live` also needs the database: Shopware loads its plugins from it, so while the database is unreachable every request gets `500`. See the note on database outages in [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 

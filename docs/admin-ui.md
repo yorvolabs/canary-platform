@@ -100,7 +100,7 @@ Operational actions and token management.
 
 **Token Status** — Table showing which scopes have tokens configured (does not reveal token values).
 
-**Rate Limit Stats** — Active sliding-window buckets and total hit counts in the last minute.
+**Rate Limit Stats** — Active sliding-window buckets and total hit counts in the last minute. The API response (`/api/_action/canary/rate-limit-stats`) also lists active buckets per group and `overflow_in_use`: the groups at their bucket cap, where new callers share one bucket.
 
 **Token Generator** — Generates random 64-byte tokens client-side (in the browser) for each scope. Copy the generated value and store it in your secret manager or env var.
 

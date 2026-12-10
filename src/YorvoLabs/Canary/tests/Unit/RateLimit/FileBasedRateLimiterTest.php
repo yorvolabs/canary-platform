@@ -22,9 +22,19 @@ final class FileBasedRateLimiterTest extends TestCase
 
     protected function tearDown(): void
     {
-        if (is_dir($this->storageDir)) {
-            array_map('unlink', glob($this->storageDir . '/*') ?: []);
-            rmdir($this->storageDir);
+        $base = sys_get_temp_dir();
+        $dir = $this->storageDir;
+        // Remove the test directory tree (it can contain a nested directory).
+        while (str_starts_with($dir, $base . '/canary-test-')) {
+            if (is_dir($dir)) {
+                foreach (scandir($dir) ?: [] as $name) {
+                    if (is_file($dir . '/' . $name)) {
+                        unlink($dir . '/' . $name);
+                    }
+                }
+                @rmdir($dir);
+            }
+            $dir = dirname($dir);
         }
     }
 
@@ -92,37 +102,61 @@ final class FileBasedRateLimiterTest extends TestCase
 
     private function bucketCount(): int
     {
-        return count(glob($this->storageDir . '/*.json') ?: []);
+        return count($this->bucketFilesIn($this->storageDir));
+    }
+
+    /** @return list<string> */
+    private function bucketFilesIn(string $dir): array
+    {
+        $names = is_dir($dir) ? scandir($dir) : [];
+
+        return array_values(array_filter($names ?: [], static fn(string $n): bool => str_ends_with($n, '.json')));
     }
 
     #[Test]
-    public function buckets_without_a_hit_for_a_window_are_deleted(): void
+    public function buckets_without_a_hit_for_two_windows_are_deleted(): void
     {
         $limiter = $this->limiter();
         $limiter->check('health:192.0.2.1', 5);
         $limiter->check('health:192.0.2.2', 5);
         self::assertSame(2, $this->bucketCount());
 
-        $this->now += 61;
+        $this->now += 121;
         $limiter->check('health:192.0.2.3', 5);
 
-        self::assertSame(1, $this->bucketCount(), 'Only the bucket hit in this window remains');
+        self::assertSame(1, $this->bucketCount(), 'Only the bucket hit now remains');
     }
 
     #[Test]
-    public function a_bucket_hit_within_the_window_survives_the_sweep(): void
+    public function a_bucket_hit_within_two_windows_survives_the_sweep(): void
     {
         $limiter = $this->limiter();
         $limiter->check('health:192.0.2.1', 5);
-        $this->now += 30;
+        $this->now += 60;
         $limiter->check('health:192.0.2.2', 5);
 
-        $this->now += 31; // first bucket idle 61 s, second 31 s
+        $this->now += 61; // first bucket idle 121 s, second 61 s
         $limiter->check('health:192.0.2.2', 5);
 
         self::assertSame(1, $this->bucketCount());
-        // Hits at +30, +61 and now: all three are in the window.
-        self::assertSame(2, $limiter->check('health:192.0.2.2', 5)->remaining, 'Its hits are kept');
+        // Hits at +60, +121 and now (+121): +60 is out of the window (it starts at +61).
+        self::assertSame(3, $limiter->check('health:192.0.2.2', 5)->remaining, 'Its hits in the window are kept');
+    }
+
+    #[Test]
+    public function a_client_calling_once_a_minute_keeps_its_own_bucket_at_the_cap(): void
+    {
+        $limiter = $this->limiter(maxBuckets: 2);
+        $limiter->check('health:192.0.2.1', 1); // the monitor
+
+        for ($minute = 1; $minute <= 5; $minute++) {
+            $this->now += 60;
+            // Others fill the group's cap and use up its overflow bucket.
+            $limiter->check('health:198.51.100.' . $minute, 1);
+            $limiter->check('health:203.0.113.' . $minute, 1);
+
+            self::assertTrue($limiter->check('health:192.0.2.1', 1)->allowed, "minute $minute");
+        }
     }
 
     #[Test]
@@ -131,12 +165,12 @@ final class FileBasedRateLimiterTest extends TestCase
         $limiter = $this->limiter();
         $limiter->check('health:192.0.2.1', 5); // first request sweeps
 
-        $this->now += 61;
+        $this->now += 121;
         $limiter->check('health:192.0.2.2', 5); // sweeps, deletes .1
         $limiter->check('health:192.0.2.3', 5);
 
-        // .2 and .3 are stale only after another full window.
-        $this->now += 30;
+        // .2 and .3 are stale only after another two windows.
+        $this->now += 61;
         $limiter->check('health:192.0.2.4', 5);
         self::assertSame(3, $this->bucketCount());
     }
@@ -169,10 +203,88 @@ final class FileBasedRateLimiterTest extends TestCase
         // Callers that already had a bucket keep it.
         self::assertTrue($limiter->check('mutation:192.0.2.1', 2)->allowed);
 
-        // Another group has its own overflow bucket.
-        self::assertTrue($limiter->check('health:192.0.2.9', 2)->allowed);
+        self::assertSame(3, $this->bucketCount(), 'Two buckets plus the overflow bucket');
+    }
 
-        self::assertSame(4, $this->bucketCount(), 'Two buckets plus one overflow bucket per group');
+    #[Test]
+    public function each_group_has_its_own_cap(): void
+    {
+        $limiter = $this->limiter(maxBuckets: 2);
+        for ($i = 1; $i <= 5; $i++) {
+            $limiter->check('health:192.0.2.' . $i, 1);
+        }
+
+        // Health is at its cap; mutation callers still get their own buckets.
+        self::assertTrue($limiter->check('mutation:198.51.100.1', 1)->allowed);
+        self::assertTrue($limiter->check('mutation:198.51.100.2', 1)->allowed);
+        self::assertTrue($limiter->check('mutation:198.51.100.3', 1)->allowed, 'mutation overflow');
+        self::assertFalse($limiter->check('mutation:198.51.100.4', 1)->allowed, 'mutation overflow is full');
+        self::assertFalse($limiter->check('health:192.0.2.9', 1)->allowed, 'health overflow is full');
+    }
+
+    #[Test]
+    public function a_bucket_created_by_another_request_does_not_take_a_second_slot(): void
+    {
+        $limiter = $this->limiter(maxBuckets: 2);
+        $limiter->check('mutation:192.0.2.1', 5);
+
+        // Simulates the race: another worker created .2's bucket between this
+        // worker's is_file() and its reservation. The slot is not counted twice.
+        $other = $this->limiter(maxBuckets: 2);
+        $other->check('mutation:192.0.2.2', 5);
+        $limiter->check('mutation:192.0.2.2', 5);
+
+        $state = json_decode((string) file_get_contents($this->storageDir . '/_state'), true);
+        self::assertSame(['mutation' => 2], $state['counts']);
+        self::assertTrue($limiter->check('mutation:192.0.2.3', 5)->allowed);
+        self::assertSame(3, $this->bucketCount(), '.3 is in overflow: two buckets plus overflow');
+    }
+
+    #[Test]
+    public function expiry_and_the_cap_work_with_glob_metacharacters_in_the_path(): void
+    {
+        $this->storageDir .= '/var[1]*?';
+        $limiter = $this->limiter(maxBuckets: 2);
+        for ($i = 1; $i <= 5; $i++) {
+            $limiter->check('health:192.0.2.' . $i, 1);
+        }
+        self::assertCount(3, $this->bucketFilesIn($this->storageDir), 'Two buckets plus overflow');
+
+        $this->now += 121;
+        $limiter->check('health:192.0.2.9', 1);
+        self::assertCount(1, $this->bucketFilesIn($this->storageDir));
+    }
+
+    #[Test]
+    public function an_older_state_file_is_recounted_on_the_first_request(): void
+    {
+        mkdir($this->storageDir, 0750, true);
+        file_put_contents($this->storageDir . '/_state', json_encode(['count' => 9999, 'sweptAt' => $this->now]));
+
+        $limiter = $this->limiter(maxBuckets: 1);
+        $limiter->check('health:192.0.2.1', 1);
+
+        self::assertSame(1, $this->bucketCount(), 'The stale count did not send the first caller to overflow');
+    }
+
+    #[Test]
+    public function it_throws_when_a_lock_is_not_free_in_time(): void
+    {
+        $limiter = $this->limiter();
+        $limiter->check('health:192.0.2.1', 5);
+
+        $held = fopen($this->storageDir . '/_state', 'c+');
+        self::assertNotFalse($held);
+        flock($held, LOCK_EX);
+
+        try {
+            $this->expectException(RateLimiterUnavailableException::class);
+            $this->now += 61; // due for a sweep, which needs the state lock
+            $limiter->check('health:192.0.2.1', 5);
+        } finally {
+            flock($held, LOCK_UN);
+            fclose($held);
+        }
     }
 
     #[Test]
@@ -193,7 +305,7 @@ final class FileBasedRateLimiterTest extends TestCase
         $limiter->check('mutation:192.0.2.2', 1); // overflow, now full
 
         // The sweep deletes .1 and the old overflow bucket.
-        $this->now += 61;
+        $this->now += 121;
         self::assertTrue($limiter->check('mutation:192.0.2.3', 1)->allowed, '.3 gets the freed slot');
         self::assertTrue($limiter->check('mutation:192.0.2.4', 1)->allowed, '.4 starts a fresh overflow bucket');
         self::assertFalse($limiter->check('mutation:192.0.2.5', 1)->allowed, '.5 shares it with .4');
@@ -203,7 +315,7 @@ final class FileBasedRateLimiterTest extends TestCase
     public function unreadable_bucket_content_counts_as_empty(): void
     {
         mkdir($this->storageDir, 0750, true);
-        $bucket = $this->storageDir . '/' . hash('sha256', 'health:192.0.2.1') . '.json';
+        $bucket = $this->storageDir . '/health.' . hash('sha256', 'health:192.0.2.1') . '.json';
         file_put_contents($bucket, 'not json');
         touch($bucket, $this->now);
 

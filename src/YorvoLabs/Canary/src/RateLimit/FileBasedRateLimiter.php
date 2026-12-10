@@ -15,30 +15,50 @@ use YorvoLabs\Canary\Exception\RateLimiterUnavailableException;
  * window. On each check, stale entries are pruned before counting.
  *
  * Bounded state:
- *   - Stale buckets (no hit for a full window) are deleted by a sweep that
- *     runs at most once per window, on a request.
- *   - At most $maxBuckets bucket files exist. When that many are live, a key
- *     without a bucket shares one overflow bucket per group (the part of the
- *     key before the first ':'), limited like any other bucket. Callers that
- *     already have a bucket keep it.
+ *   - Buckets are grouped by the part of the key before the first ':'
+ *     (health, mutation). Each group has its own cap: at most $maxBuckets
+ *     bucket files per group, so one group's traffic can never push another
+ *     group's callers into overflow. The group is part of the file name.
+ *   - When a group is at its cap, a key without a bucket shares that group's
+ *     one overflow bucket, limited like any other bucket. Callers that already
+ *     have a bucket keep it.
+ *   - Buckets are kept for RETENTION_SECONDS (two windows) after their last
+ *     hit, so a client that calls once a minute keeps its own bucket instead
+ *     of landing in overflow on every call. A sweep, at most once per window,
+ *     deletes older buckets and recounts each group.
+ *   - A new bucket file is created, and counted, under the state lock, so
+ *     concurrent first requests for one key reserve one slot, not several.
  *
- * Storage failures (directory or file cannot be opened, read or written) throw
- * RateLimiterUnavailableException; the caller decides whether to fail open or
- * closed. The limiter never silently allows a request it could not count.
+ * Storage failures (directory or file cannot be opened, read, written or
+ * locked within LOCK_TIMEOUT_MS) throw RateLimiterUnavailableException; the
+ * caller decides whether to fail open or closed. The limiter never silently
+ * allows a request it could not count.
  *
  * Concurrency: uses flock() for atomic reads/writes. On high-traffic
  * deployments this may become a bottleneck — swap for a Redis-backed
  * implementation if needed. For the Canary endpoints (typically < 60 RPM)
  * it is more than sufficient.
  *
- * File naming: sha256(key) ensures the filename is safe for any key string.
- * The bookkeeping file has no .json extension, so it is never read as a bucket.
+ * File naming: <group>.<sha256(key)>.json; the group is reduced to [a-z0-9_-],
+ * so the name is safe for any key. Files without a group (written by versions
+ * before the per-group caps) are left to expire. The bookkeeping file has no
+ * .json extension, so it is never read as a bucket.
  */
 final class FileBasedRateLimiter implements RateLimiterInterface
 {
     private const WINDOW_SECONDS = 60;
 
+    /** How long a bucket is kept after its last hit. */
+    private const RETENTION_SECONDS = 2 * self::WINDOW_SECONDS;
+
+    /** How long to wait for a lock before treating the storage as unavailable. */
+    private const LOCK_TIMEOUT_MS = 2000;
+
+    /** Bucket files per group. */
     public const DEFAULT_MAX_BUCKETS = 10_000;
+
+    /** Group of keys without a ':' and of files written before per-group caps. */
+    private const NO_GROUP = '_';
 
     private const STATE_FILE = '_state';
 
@@ -72,9 +92,10 @@ final class FileBasedRateLimiter implements RateLimiterInterface
 
         $this->sweepIfDue($now);
 
-        $file = $this->filePath($key);
-        if (!is_file($file) && !$this->reserveBucket()) {
-            $file = $this->filePath($this->overflowKey($key));
+        $group = self::groupOf($key);
+        $file = $this->filePath($group, $key);
+        if (!is_file($file) && !$this->reserveBucket($group, $file, $now)) {
+            $file = $this->filePath($group, $group . self::OVERFLOW_SUFFIX);
         }
 
         return $this->hit($file, $limit, $now);
@@ -93,7 +114,7 @@ final class FileBasedRateLimiter implements RateLimiterInterface
             }
 
             try {
-                if (!flock($fp, LOCK_EX)) {
+                if (!self::lock($fp)) {
                     throw new RateLimiterUnavailableException('Cannot lock rate-limit bucket');
                 }
 
@@ -139,24 +160,40 @@ final class FileBasedRateLimiter implements RateLimiterInterface
     }
 
     /**
-     * Counts a new bucket against the cap. Returns false when the cap is reached.
+     * Creates $file as a new bucket of $group and counts it, under the state
+     * lock. Returns true when the file exists afterwards (created here or by a
+     * concurrent request), false when the group is at its cap.
      */
-    private function reserveBucket(): bool
+    private function reserveBucket(string $group, string $file, int $now): bool
     {
-        return $this->withState(function (array $state): array {
-            if ($state['count'] >= $this->maxBuckets) {
+        return $this->withState(function (array $state) use ($group, $file, $now): array {
+            if (is_file($file)) {
+                return [$state, true]; // a concurrent request created it: no second slot
+            }
+
+            if (($state['counts'][$group] ?? 0) >= $this->maxBuckets) {
                 return [$state, false];
             }
 
-            $state['count']++;
+            $fp = @fopen($file, 'x');
+            if ($fp === false) {
+                if (is_file($file)) {
+                    return [$state, true];
+                }
+                throw new RateLimiterUnavailableException('Cannot create rate-limit bucket');
+            }
+            fclose($fp);
+            @touch($file, $now);
+
+            $state['counts'][$group] = ($state['counts'][$group] ?? 0) + 1;
 
             return [$state, true];
         });
     }
 
     /**
-     * Deletes buckets without a hit in the last window, at most once per window,
-     * and resets the bucket count to the number of files left.
+     * Deletes buckets without a hit for RETENTION_SECONDS, at most once per
+     * window, and recounts the buckets left in each group.
      */
     private function sweepIfDue(int $now): void
     {
@@ -165,15 +202,32 @@ final class FileBasedRateLimiter implements RateLimiterInterface
                 return [$state, null];
             }
 
-            $remaining = 0;
-            foreach (glob($this->storageDir . '/*.json') ?: [] as $bucket) {
-                if (!$this->deleteIfStale($bucket, $now - self::WINDOW_SECONDS)) {
-                    $remaining++;
+            $counts = [];
+            foreach ($this->bucketFiles() as $name) {
+                if (!$this->deleteIfStale($this->storageDir . \DIRECTORY_SEPARATOR . $name, $now - self::RETENTION_SECONDS)) {
+                    $group = self::groupOfFile($name);
+                    $counts[$group] = ($counts[$group] ?? 0) + 1;
                 }
             }
 
-            return [['count' => $remaining, 'sweptAt' => $now], null];
+            return [['counts' => $counts, 'sweptAt' => $now], null];
         });
+    }
+
+    /**
+     * Names of the bucket files. scandir(), not glob(): the storage path may
+     * contain glob metacharacters ([, *, ?).
+     *
+     * @return list<string>
+     */
+    private function bucketFiles(): array
+    {
+        $names = @scandir($this->storageDir);
+        if ($names === false) {
+            throw new RateLimiterUnavailableException('Cannot list rate-limit buckets');
+        }
+
+        return array_values(array_filter($names, static fn(string $name): bool => str_ends_with($name, '.json')));
     }
 
     private function deleteIfStale(string $bucket, int $windowStart): bool
@@ -212,7 +266,7 @@ final class FileBasedRateLimiter implements RateLimiterInterface
      * Runs $fn on the bookkeeping state under an exclusive lock.
      *
      * @template T
-     * @param \Closure(array{count: int, sweptAt: int}): array{0: array{count: int, sweptAt: int}, 1: T} $fn
+     * @param \Closure(array{counts: array<string, int>, sweptAt: int}): array{0: array{counts: array<string, int>, sweptAt: int}, 1: T} $fn
      * @return T
      */
     private function withState(\Closure $fn): mixed
@@ -223,17 +277,19 @@ final class FileBasedRateLimiter implements RateLimiterInterface
         }
 
         try {
-            if (!flock($fp, LOCK_EX)) {
+            if (!self::lock($fp)) {
                 throw new RateLimiterUnavailableException('Cannot lock rate-limit state');
             }
 
             $content = stream_get_contents($fp);
             $decoded = is_string($content) && $content !== '' ? json_decode($content, true) : null;
 
-            // Missing or unreadable state: count unknown, so sweep (and recount) now.
+            // Missing, unreadable or older-format state (a single 'count'):
+            // the counts are unknown, so sweep (and recount) now.
+            $counts = is_array($decoded) && is_array($decoded['counts'] ?? null) ? $decoded['counts'] : null;
             $state = [
-                'count'   => is_array($decoded) && is_int($decoded['count'] ?? null) ? $decoded['count'] : 0,
-                'sweptAt' => is_array($decoded) && is_int($decoded['sweptAt'] ?? null) ? $decoded['sweptAt'] : 0,
+                'counts'  => $counts !== null ? array_filter($counts, 'is_int') : [],
+                'sweptAt' => $counts !== null && is_int($decoded['sweptAt'] ?? null) ? $decoded['sweptAt'] : 0,
             ];
 
             [$newState, $result] = $fn($state);
@@ -270,15 +326,44 @@ final class FileBasedRateLimiter implements RateLimiterInterface
         return $mtime === false ? null : $mtime;
     }
 
-    private function overflowKey(string $key): string
+    /**
+     * Takes an exclusive lock, waiting at most LOCK_TIMEOUT_MS.
+     *
+     * @param resource $fp
+     */
+    private static function lock($fp): bool
     {
-        $group = str_contains($key, ':') ? strstr($key, ':', true) : '';
+        $deadline = hrtime(true) + self::LOCK_TIMEOUT_MS * 1_000_000;
+        do {
+            if (flock($fp, LOCK_EX | LOCK_NB)) {
+                return true;
+            }
+            usleep(5_000);
+        } while (hrtime(true) < $deadline);
 
-        return $group . self::OVERFLOW_SUFFIX;
+        return false;
     }
 
-    private function filePath(string $key): string
+    /** The key's group (the part before the first ':'), reduced to [a-z0-9_-]. */
+    private static function groupOf(string $key): string
     {
-        return $this->storageDir . \DIRECTORY_SEPARATOR . hash('sha256', $key) . '.json';
+        $group = str_contains($key, ':') ? (string) strstr($key, ':', true) : '';
+        $group = (string) preg_replace('/[^a-z0-9_-]/', '', strtolower($group));
+
+        return $group !== '' ? $group : self::NO_GROUP;
+    }
+
+    /** The group in a bucket file name; files from before per-group caps have none. */
+    private static function groupOfFile(string $name): string
+    {
+        $parts = explode('.', $name);
+
+        return count($parts) === 3 ? $parts[0] : self::NO_GROUP;
+    }
+
+    /** The overflow key "<group>:overflow" never equals a client key ("<group>:<ip>"). */
+    private function filePath(string $group, string $key): string
+    {
+        return $this->storageDir . \DIRECTORY_SEPARATOR . $group . '.' . hash('sha256', $key) . '.json';
     }
 }

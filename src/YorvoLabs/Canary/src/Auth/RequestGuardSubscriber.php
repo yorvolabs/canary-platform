@@ -40,13 +40,17 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  * Public liveness (CANARY_PUBLIC_LIVENESS, off by default): GET/HEAD
  * {prefix}/health/live skips layers 1, 2 and 4, so that a kubelet httpGet
  * probe (plain HTTP, no headers from secrets, node IP) can call it. It is
- * still rate limited. It answers only {"status": "alive"}. Passed public
+ * still rate limited, with the health limit, but its buckets are in a group of
+ * their own ("public:<ip>"), with their own cap and overflow bucket, so
+ * anonymous callers cannot push allowlisted callers into overflow. It answers
+ * only {"status": "alive"}. Passed public
  * liveness requests are not audited: they are anonymous and arrive every few
  * seconds.
  *
  * The allowlist runs before the rate limiter so that requests from blocked
  * IPs are rejected without touching rate-limiter state: they cannot create
- * buckets or cause rate-limiter writes.
+ * buckets or cause rate-limiter writes. The one exception is public liveness,
+ * which skips the allowlist and uses its own "public" bucket group.
  *
  * Path → (feature, scope, rate-limit group) resolution is centralised in
  * resolvePath() — a single place to update when new endpoint groups are added.
@@ -65,6 +69,9 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  */
 final class RequestGuardSubscriber implements EventSubscriberInterface
 {
+    /** Rate-limit key group for public liveness requests (see the class docblock). */
+    public const PUBLIC_BUCKET_GROUP = 'public';
+
     /**
      * Requests that passed every layer and still need their audit record,
      * written once the real response status is known.
@@ -150,7 +157,8 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         // reaches the token check counts, including failed ones. The scope is not
         // known yet, so the audit record carries scope: null.
         $rateLimit = $this->config->getRateLimit($resolved['rateGroup']);
-        $rateLimitKey = $resolved['rateGroup']->value . ':' . IpBucket::of($ip);
+        $rateLimitKey = ($publicLiveness ? self::PUBLIC_BUCKET_GROUP : $resolved['rateGroup']->value)
+            . ':' . IpBucket::of($ip);
 
         try {
             $rateLimitResult = $this->rateLimiter->check($rateLimitKey, $rateLimit);

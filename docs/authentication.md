@@ -64,7 +64,7 @@ Passing the guard does not mean `200`: the controller decides the status. For ex
 
 ### Public liveness
 
-With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist. Checks 1 and 4 still apply, so it is still rate limited (and, as `/health/*`, allowed if the rate limiter is unavailable). Passed public liveness requests are not audited. See [Configuration](configuration.md#probes).
+With `CANARY_PUBLIC_LIVENESS=true` (off by default), `GET` or `HEAD` on exactly `/{prefix}/health/live` skips checks 2, 3 and 5: it needs no token, works over plain HTTP and ignores the IP allowlist. Checks 1 and 4 still apply, so it is still rate limited, with the `/health/*` limit but in buckets of its own (and, as `/health/*`, allowed if the rate limiter is unavailable). Passed public liveness requests are not audited. See [Configuration](configuration.md#probes).
 
 Every `401` carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3).
 
@@ -72,7 +72,7 @@ Every `401` carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3)
 
 **Failed attempts count toward the rate limit.** The rate limit (check 4) runs before the token check, so every request that gets past the allowlist uses up one request from the limit for its endpoint group and IP, whether its token is right or wrong. Repeated wrong tokens from one IP end in `429`, and after that the same IP is limited for every token, including correct ones, until the window frees up.
 
-**Why the allowlist comes before the rate limit.** Requests from IPs outside the allowlist are rejected before the rate limiter runs, so they never create or update rate-limit state (with the default `FileBasedRateLimiter`, a file per bucket). Blocked IPs cannot reach the token check whatever their request rate.
+**Why the allowlist comes before the rate limit.** Requests from IPs outside the allowlist are rejected before the rate limiter runs, so they never create or update rate-limit state (with the default `FileBasedRateLimiter`, a file per bucket). The one exception is [public liveness](#public-liveness), when enabled: it skips the allowlist and has rate-limit buckets of its own, with their own cap, separate from the buckets of allowlisted callers. Blocked IPs cannot reach the token check whatever their request rate.
 
 **The `ADMIN` exception.** Scopes are matched exactly, with one exception: the `ADMIN` token satisfies every scope (`TokenScope::satisfies()`). Check 5 compares the presented token against every configured token (constant-time, over SHA-256 digests, without stopping at the first match) and only then picks the result.
 

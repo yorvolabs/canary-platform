@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Tests\Unit\Configuration;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use YorvoLabs\Canary\Auth\TokenScope;
@@ -119,6 +120,33 @@ final class OptionsTest extends TestCase
 
         self::assertSame(30, $config->getRateLimit(RateLimitGroup::HEALTH));
         self::assertSame(5, $config->getRateLimit(RateLimitGroup::MUTATION));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function invalidRateLimits(): iterable
+    {
+        yield 'zero' => ['0'];
+        yield 'negative' => ['-5'];
+        yield 'not a number' => ['abc'];
+        yield 'decimal' => ['1.5'];
+        yield 'int zero' => [0];
+    }
+
+    #[Test]
+    #[DataProvider('invalidRateLimits')]
+    public function it_rejects_a_rate_limit_below_one_or_not_a_number(mixed $value): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('CANARY_RATE_LIMIT_MUTATION must be a whole number of at least 1');
+        Options::fromArray(['CANARY_RATE_LIMIT_MUTATION' => $value]);
+    }
+
+    #[Test]
+    public function an_empty_rate_limit_means_the_default(): void
+    {
+        $options = Options::fromArray(['CANARY_RATE_LIMIT_HEALTH' => '', 'CANARY_RATE_LIMIT_MUTATION' => 7]);
+        self::assertSame(60, $options->getRateLimit(RateLimitGroup::HEALTH));
+        self::assertSame(7, $options->getRateLimit(RateLimitGroup::MUTATION));
     }
 
     #[Test]

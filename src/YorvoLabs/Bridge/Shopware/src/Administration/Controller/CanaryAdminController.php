@@ -15,6 +15,7 @@ use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Configuration\RateLimitGroup;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Diagnostics\SensitiveValueMasker;
+use YorvoLabs\Canary\RateLimit\FileBasedRateLimiter;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 /**
@@ -231,26 +232,45 @@ final class CanaryAdminController
     )]
     public function rateLimitStats(Request $request): Response
     {
-        $files       = glob($this->rateLimitDir . '/*.json') ?: [];
+        // scandir(), not glob(): the project path may contain glob metacharacters.
+        $names       = is_dir($this->rateLimitDir) ? (@scandir($this->rateLimitDir) ?: []) : [];
         $windowStart = time() - 60;
         $active      = 0;
         $totalHits   = 0;
+        /** @var array<string, int> $perGroup */
+        $perGroup    = [];
+        /** @var list<string> $overflowInUse */
+        $overflowInUse = [];
 
-        foreach ($files as $file) {
-            $content = @file_get_contents($file);
-            if ($content === false || $content === '') {
+        foreach ($names as $name) {
+            if (!str_ends_with($name, '.json')) {
                 continue;
             }
-            $timestamps = json_decode($content, true);
-            if (!is_array($timestamps)) {
+            $content = @file_get_contents($this->rateLimitDir . '/' . $name);
+            $decoded = is_string($content) && $content !== '' ? json_decode($content, true) : null;
+            if (!is_array($decoded)) {
                 continue;
             }
-            $inWindow = array_filter($timestamps, fn(int $ts): bool => $ts > $windowStart);
-            if ($inWindow !== []) {
-                $active++;
-                $totalHits += count($inWindow);
+            $inWindow = array_filter($decoded, static fn(mixed $ts): bool => is_int($ts) && $ts > $windowStart);
+            if ($inWindow === []) {
+                continue;
+            }
+
+            $active++;
+            $totalHits += count($inWindow);
+
+            // Bucket files are named <group>.<sha256(key)>.json; older ones have no group.
+            $parts = explode('.', $name);
+            if (count($parts) !== 3) {
+                continue;
+            }
+            $perGroup[$parts[0]] = ($perGroup[$parts[0]] ?? 0) + 1;
+            if ($parts[1] === hash('sha256', $parts[0] . ':overflow')) {
+                $overflowInUse[] = $parts[0];
             }
         }
+        ksort($perGroup);
+        sort($overflowInUse);
 
         return $this->responseFactory->ok([
             'configured'             => [
@@ -258,6 +278,10 @@ final class CanaryAdminController
                 'mutation' => $this->options->getRateLimit(RateLimitGroup::MUTATION),
             ],
             'active_buckets'         => $active,
+            'active_buckets_by_group' => $perGroup,
+            'max_buckets_per_group'  => FileBasedRateLimiter::DEFAULT_MAX_BUCKETS,
+            // Groups at their bucket cap: new callers share the overflow bucket.
+            'overflow_in_use'        => $overflowInUse,
             'total_hits_last_minute' => $totalHits,
             'window_seconds'         => 60,
         ]);

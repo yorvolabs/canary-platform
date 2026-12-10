@@ -32,17 +32,21 @@ use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Diagnostics\DiagnosticsRunner;
 use YorvoLabs\Canary\Diagnostics\SensitiveValueMasker;
 use YorvoLabs\Canary\Health\HealthCheckRunner;
+use YorvoLabs\Canary\RateLimit\FileBasedRateLimiter;
 use YorvoLabs\Canary\Response\PrometheusFormatter;
 use YorvoLabs\Canary\Response\ResponseFactory;
 
 final class CanaryAdminControllerTest extends TestCase
 {
     private string $logDir;
+    private string $rateLimitDir;
+
     private ResponseFactory $responseFactory;
 
     protected function setUp(): void
     {
         $this->logDir          = sys_get_temp_dir() . '/canary_admin_test_' . uniqid();
+        $this->rateLimitDir    = $this->logDir . '-rate-limit';
         mkdir($this->logDir, 0755, true);
         $this->responseFactory = new ResponseFactory();
     }
@@ -51,6 +55,14 @@ final class CanaryAdminControllerTest extends TestCase
     {
         array_map('unlink', glob($this->logDir . '/*') ?: []);
         rmdir($this->logDir);
+        if (is_dir($this->rateLimitDir)) {
+            foreach (scandir($this->rateLimitDir) ?: [] as $name) {
+                if (is_file($this->rateLimitDir . '/' . $name)) {
+                    unlink($this->rateLimitDir . '/' . $name);
+                }
+            }
+            rmdir($this->rateLimitDir);
+        }
     }
 
     private function emptyConnection(): Connection
@@ -115,7 +127,7 @@ final class CanaryAdminControllerTest extends TestCase
             $locator,
             Options::fromEnv(),
             new DeployHookRunner(),
-            sys_get_temp_dir(),
+            $this->rateLimitDir,
             $factory,
             $this->logDir,
             'https://example.com',
@@ -232,5 +244,26 @@ final class CanaryAdminControllerTest extends TestCase
 
         $body = json_decode((string) $response->getContent(), true);
         self::assertSame('canary_audit.log', $body['data']['file']);
+    }
+
+    #[Test]
+    public function rate_limit_stats_count_buckets_per_group_and_show_overflow_in_use(): void
+    {
+        $limiter = new FileBasedRateLimiter($this->rateLimitDir, 2);
+        $limiter->check('health:192.0.2.1', 60);
+        $limiter->check('health:192.0.2.2', 60);
+        $limiter->check('health:192.0.2.3', 60); // health at its cap: overflow
+        $limiter->check('mutation:192.0.2.1', 10);
+        $limiter->check('mutation:192.0.2.1', 10);
+        file_put_contents($this->rateLimitDir . '/health.' . str_repeat('a', 64) . '.json', '["x", 1]');
+
+        $response = $this->makeController()->rateLimitStats(new Request());
+        $body     = json_decode((string) $response->getContent(), true);
+
+        self::assertSame(4, $body['data']['active_buckets']);
+        self::assertSame(['health' => 3, 'mutation' => 1], $body['data']['active_buckets_by_group']);
+        self::assertSame(['health'], $body['data']['overflow_in_use']);
+        self::assertSame(5, $body['data']['total_hits_last_minute']);
+        self::assertSame(FileBasedRateLimiter::DEFAULT_MAX_BUCKETS, $body['data']['max_buckets_per_group']);
     }
 }

@@ -361,6 +361,21 @@ final class RequestGuardSubscriberTest extends TestCase
     }
 
     #[Test]
+    public function public_liveness_has_its_own_rate_limit_buckets(): void
+    {
+        $sub = $this->makeSubscriber(production: false, rateLimit: 1, publicLiveness: true);
+        $sub->onKernelRequest($this->makeEvent('/canary/health/live'));
+        $limited = $this->makeEvent('/canary/health/live');
+        $sub->onKernelRequest($limited);
+        self::assertSame(429, $limited->getResponse()?->getStatusCode());
+
+        // Same IP, authenticated health: a different bucket group, so not limited.
+        $ready = $this->makeEvent('/canary/health/ready', token: self::MONITORING_TOKEN);
+        $sub->onKernelRequest($ready);
+        self::assertFalse($ready->hasResponse());
+    }
+
+    #[Test]
     public function public_liveness_is_404_when_health_is_disabled(): void
     {
         $sub   = $this->makeSubscriber(production: true, enabledFeatures: ['cache'], publicLiveness: true);
