@@ -334,13 +334,43 @@ final class MetricsController
         }
     }
 
+    // Serves the Prometheus text format when the client prefers text/plain to
+    // JSON. text/plain must be listed explicitly; JSON also matches
+    // application/* and */*. A tie goes to whichever is listed first.
+    //
+    //   Prometheus (default)  "application/openmetrics-text;…,text/plain;version=0.0.4;q=0.5,*/*;q=0.1" → text
+    //   Axios                 "application/json, text/plain, */*" → JSON
+    //   curl, browsers        "*/*", "text/html,…,*/*;q=0.8" → JSON
     private function wantsPrometheus(Request $request): bool
     {
-        $accept = $request->headers->get('Accept') ?? '';
-        // Only serve Prometheus when text/plain is explicitly preferred, not merely
-        // present in a broad Accept header like Axios's default "application/json, text/plain, */*".
-        return $accept === 'text/plain'
-            || str_starts_with($accept, 'text/plain;')
-            || str_starts_with($accept, 'text/plain,');
+        $text = null; // [q, position]
+        $json = null;
+
+        foreach (explode(',', $request->headers->get('Accept') ?? '') as $position => $part) {
+            $params = array_map('trim', explode(';', $part));
+            $type   = strtolower((string) array_shift($params));
+            $q      = 1.0;
+            foreach ($params as $param) {
+                if (preg_match('/^q=([0-9.]+)$/i', $param, $m) === 1) {
+                    $q = (float) $m[1];
+                }
+            }
+            if ($q <= 0) {
+                continue;
+            }
+
+            if ($type === 'text/plain' && ($text === null || $q > $text[0])) {
+                $text = [$q, $position];
+            }
+            if (in_array($type, ['application/json', 'application/*', '*/*'], true) && ($json === null || $q > $json[0])) {
+                $json = [$q, $position];
+            }
+        }
+
+        if ($text === null) {
+            return false;
+        }
+
+        return $json === null || $text[0] > $json[0] || ($text[0] === $json[0] && $text[1] < $json[1]);
     }
 }

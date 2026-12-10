@@ -87,7 +87,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer wrong-token" 
 
 - [ ] Liveness probe: `GET /canary/health/live`, with `CANARY_PUBLIC_LIVENESS=true` if the prober cannot send a token
 - [ ] Readiness probe: `bin/console canary:health:ready` as an `exec` probe or Docker `HEALTHCHECK`
-- [ ] Prometheus scrape job with the monitoring token. Canary answers in Prometheus format only when the `Accept` header starts with `text/plain`; Prometheus prefers OpenMetrics by default, so restrict the job to the Prometheus text format (for example `scrape_protocols: [PrometheusText0.0.4]`)
+- [ ] Prometheus scrape job with the monitoring token; Prometheus's default `Accept` header gets the Prometheus text format (see the [example job](../api-reference.md#get-canaryhealthmetrics))
 - [ ] Alerts on `canary_health_check_<name>` (`0` = fail, `2` = warn), `canary_shop_queue_depth`, `canary_shop_queue_failed` and `canary_shop_queue_up == 0` (queue counts could not be read)
 
 Probe setup with examples: [CI/CD Integration](ci-cd.md#kubernetes-rolling-deploy-with-health-probes).

@@ -191,7 +191,7 @@ Health check results, OPcache and PHP memory metrics, and Shopware business metr
 
 | Name | Description |
 |---|---|
-| `Accept` | Prometheus text is returned only when the value is `text/plain` or starts with `text/plain;` or `text/plain,`. Anything else, including a missing header or `application/json, text/plain, */*`, returns JSON |
+| `Accept` | Prometheus text is returned when `text/plain` is listed explicitly and preferred to JSON (by its `q` value, or by coming first on a tie); JSON also matches `application/*` and `*/*`. Prometheus's default header gets text. A missing header, `*/*`, or `application/json, text/plain, */*` gets JSON |
 
 **Responses:** `200`.
 
@@ -263,8 +263,6 @@ canary_shop_orders_count 42
   authorization:
     type: Bearer
     credentials: <CANARY_TOKEN_MONITORING>
-  # Ask for the plain text format, so that the Accept header starts with text/plain.
-  scrape_protocols: [PrometheusText0.0.4]
   static_configs:
     - targets: [your-shop.example]
 ```

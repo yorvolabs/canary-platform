@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Controller\Health;
 
 use Doctrine\DBAL\Connection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Customer\CustomerCollection;
@@ -191,5 +192,39 @@ final class MetricsControllerTest extends TestCase
         self::assertStringContainsString('shop_customers_count', $body);
         self::assertStringContainsString('shop_queue_depth', $body);
         self::assertStringContainsString('shop_queue_failed', $body);
+    }
+
+    /** @return iterable<string, array{string|null, bool}> */
+    public static function acceptHeaders(): iterable
+    {
+        yield 'Prometheus 2 default' => ['application/openmetrics-text;version=1.0.0,application/openmetrics-text;version=0.0.1;q=0.75,text/plain;version=0.0.4;q=0.5,*/*;q=0.1', true];
+        yield 'Prometheus 3 default' => ['application/openmetrics-text;version=1.0.0;escaping=allow-utf-8,application/openmetrics-text;version=0.0.1;q=0.75,text/plain;version=1.0.0;escaping=allow-utf-8;q=0.5,text/plain;version=0.0.4;q=0.4,*/*;q=0.1', true];
+        yield 'Prometheus text only' => ['text/plain;version=0.0.4;q=1,*/*;q=0.1', true];
+        yield 'text/plain' => ['text/plain', true];
+        yield 'text first, tie' => ['text/plain, application/json', true];
+        yield 'Axios default' => ['application/json, text/plain, */*', false];
+        yield 'JSON preferred by q' => ['text/plain;q=0.5, application/json', false];
+        yield 'curl' => ['*/*', false];
+        yield 'browser' => ['text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', false];
+        yield 'text refused' => ['text/plain;q=0, */*', false];
+        yield 'no header' => [null, false];
+    }
+
+    #[Test]
+    #[DataProvider('acceptHeaders')]
+    public function it_negotiates_the_format_from_the_accept_header(string|null $accept, bool $prometheus): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchOne')->willReturn(0);
+
+        $request = Request::create('/canary/health/metrics', 'GET');
+        $request->headers->remove('Accept');
+        if ($accept !== null) {
+            $request->headers->set('Accept', $accept);
+        }
+
+        $type = (string) ($this->makeController($connection))($request)->headers->get('Content-Type');
+
+        self::assertSame($prometheus, str_starts_with($type, 'text/plain'), $type);
     }
 }
