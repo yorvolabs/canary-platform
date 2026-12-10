@@ -51,13 +51,6 @@ class YorvoLabsCanary extends Plugin
         $container->addCompilerPass(new RegisterApiPrefixPass());
     }
 
-    public function enrichPrivileges(): array
-    {
-        return [
-            'canary:viewer' => [],
-        ];
-    }
-
     public function uninstall(UninstallContext $uninstallContext): void
     {
         parent::uninstall($uninstallContext);

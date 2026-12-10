@@ -105,7 +105,7 @@
             <name>rateLimitMutation</name>
             <label>Mutation Endpoint Rate Limit (requests/min)</label>
             <label lang="de-DE">Mutations-Endpunkt Ratenlimit (Anfragen/Min)</label>
-            <helpText>Maximum requests per minute for cache-clearing and deploy endpoints (CANARY_RATE_LIMIT_MUTATION, default 10).</helpText>
+            <helpText>Maximum requests per minute for the cache, diagnostics and deploy endpoints: /cache/*, /diag/*, /deploy/* (CANARY_RATE_LIMIT_MUTATION, default 10).</helpText>
         </input-field>
     </card>
 

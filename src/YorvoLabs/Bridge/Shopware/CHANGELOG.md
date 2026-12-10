@@ -11,6 +11,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Prometheus got JSON from `/health/metrics`.** Prometheus text was served only when the `Accept` header started with `text/plain`, but Prometheus asks for OpenMetrics first, so a default scrape job got JSON and failed. The endpoint now serves text whenever `text/plain` is listed and preferred to JSON by its `q` value; clients that prefer JSON, such as Axios, still get JSON. Checked with Prometheus 3.16 and its default settings.
 - **`/diag/logs?level=` dropped every JSON log line.** The filter compared the numeric Monolog `level` (e.g. `400`) with the level name. It now uses `level_name`, or the name of the numeric level when there is none.
 - The admin dashboard's endpoint list showed `/cache/adapters` as needing a CACHE token; it needs the ADMIN token.
+- The help text of the mutation rate limit in the plugin settings now also names the diagnostics endpoints (`/diag/*`), which share that limit.
+
+### Changed
+
+- Removed the plugin's `enrichPrivileges()` override. It added no privileges (an empty list for `canary:viewer`); the dashboard permissions come from the administration's privilege mapping, so roles are unaffected.
 
 ## [1.5.1] — 2026-12-10
 
