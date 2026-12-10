@@ -222,11 +222,24 @@ final class LogController
         return $decoded;
     }
 
+    /** Monolog's numeric levels, for JSON lines without a level_name. */
+    private const MONOLOG_LEVELS = [
+        100 => 'debug', 200 => 'info', 250 => 'notice', 300 => 'warning',
+        400 => 'error', 500 => 'critical', 550 => 'alert', 600 => 'emergency',
+    ];
+
     private function matchesLevel(mixed $entry, string $level, string $format): bool
     {
         if ($format === 'json' && is_array($entry)) {
-            $entryLevel = strtolower((string) ($entry['level'] ?? $entry['level_name'] ?? ''));
-            return str_contains($entryLevel, $level);
+            // Monolog writes "level" as a number (400) and "level_name" as text (ERROR).
+            $name = $entry['level_name'] ?? null;
+            if (!is_string($name)) {
+                $name = is_int($entry['level'] ?? null)
+                    ? (self::MONOLOG_LEVELS[$entry['level']] ?? '')
+                    : (string) ($entry['level'] ?? '');
+            }
+
+            return str_contains(strtolower($name), $level);
         }
 
         return str_contains(strtolower((string) $entry), $level);

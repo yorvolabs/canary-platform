@@ -140,8 +140,33 @@ final class LogControllerTest extends TestCase
         $body     = json_decode((string) $response->getContent(), true)['data'];
         $entries  = $body['entries'];
 
-        foreach ($entries as $entry) {
-            self::assertStringContainsString('error', strtolower((string) $entry));
+        self::assertCount(1, $entries);
+        self::assertStringContainsString('error message', (string) $entries[0]);
+    }
+
+    #[Test]
+    public function it_filters_json_entries_by_level(): void
+    {
+        $lines = [
+            ['level' => 200, 'level_name' => 'INFO', 'message' => 'info message'],
+            ['level' => 400, 'level_name' => 'ERROR', 'message' => 'error message'],
+            ['level' => 400, 'message' => 'error without level_name'],
+            ['level' => 300, 'message' => 'warning without level_name'],
+        ];
+        $content = '';
+        foreach ($lines as $line) {
+            $content .= json_encode($line + ['datetime' => '2026-04-25T10:00:00+00:00', 'channel' => 'app', 'context' => []]) . "\n";
         }
+        $this->writeLogFile('prod.log', $content);
+
+        $response = ($this->makeController())(
+            Request::create('/canary/diag/logs?level=error', 'GET'),
+        );
+        $entries = json_decode((string) $response->getContent(), true)['data']['entries'];
+
+        self::assertSame(
+            ['error message', 'error without level_name'],
+            array_column($entries, 'message'),
+        );
     }
 }

@@ -623,7 +623,7 @@ Tail of the most recently modified `*.log` file in Shopware's log directory. Ema
 | Name | Default | Description |
 |---|---|---|
 | `lines` | `50` | Number of entries to return, clamped to 1–500 |
-| `level` | _(all)_ | Keep only entries of this level, e.g. `error`, `critical`, `warning`, `notice`, `info`, `debug`. Matched as text: for plain text logs, entries whose line contains the word |
+| `level` | _(all)_ | Keep only entries of this level, e.g. `error`, `critical`, `warning`, `notice`, `info`, `debug`. Matched as text, case-insensitive: a plain text line matches when it contains the word; a JSON line when its `level_name` (or, without one, its numeric Monolog `level`, e.g. `400` = `error`) contains it |
 
 **Responses:**
 
