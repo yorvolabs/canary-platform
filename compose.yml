@@ -121,7 +121,6 @@ services:
   # Subsequent starts reuse the shopware-data volume.
   #
   # Version matrix: rebuild with different SHOPWARE_VERSION values.
-  #   SHOPWARE_VERSION=~6.5.0 docker compose --profile shopware build shopware
   #   SHOPWARE_VERSION=~6.6.0 docker compose --profile shopware build shopware
   #   SHOPWARE_VERSION=~6.7.0 docker compose --profile shopware build shopware
   shopware:
