@@ -14,7 +14,7 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  * GET {prefix}/diag/logs[?level=error&lines=50]
  *
  * Tails the most recent application log file, strips PII (email addresses,
- * IPv4 addresses), and optionally filters by log level.
+ * IPv4 and IPv6 addresses), and optionally filters by log level.
  *
  * Query params:
  *   ?level=error   — filter by level (error, critical, warning, notice, info, debug)

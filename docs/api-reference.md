@@ -506,7 +506,7 @@ Returns a Shopware system config snapshot for a given namespace, plus built-in v
 
 ### `GET /canary/diag/logs`
 
-Tails the most recent application log file. Email addresses and IPv4 addresses in log entries are masked to `[EMAIL]` and `[IP]`.
+Tails the most recent application log file. Email addresses and IP addresses (IPv4 and IPv6) in log entries are masked to `[EMAIL]` and `[IP]`.
 
 **Query parameters:**
 

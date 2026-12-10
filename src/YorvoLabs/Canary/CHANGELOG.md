@@ -6,6 +6,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **IPv6 addresses were not masked in log text.** `SensitiveValueMasker::maskText()` replaced email addresses and IPv4 addresses only. It now also replaces IPv6 addresses (full, compressed, with a zone ID, and IPv4-mapped) with `[IP]`. Candidates are checked with `filter_var()`, so PHP's `Foo::bar`, times and MAC addresses stay as they are.
+
 ## [1.4.1] — 2026-12-10
 
 No code changes. Released together with `yorvolabs/canary-bridge-shopware` 1.4.1, which fixes the failed message count of `GET /diag/queue` with Redis and AMQP (see its changelog).
