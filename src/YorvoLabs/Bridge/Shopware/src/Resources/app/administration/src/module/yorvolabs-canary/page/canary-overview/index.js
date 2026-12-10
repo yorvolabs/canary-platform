@@ -410,7 +410,7 @@ Component.register('canary-overview', {
                 { method: 'POST',   label: 'OPcache reset',              path: prefix + '/cache/opcache/reset',     scope: 'CACHE'       },
                 { method: 'POST',   label: 'Clear all Shopware caches',  path: prefix + '/cache/shopware',          scope: 'CACHE'       },
                 { method: 'POST',   label: 'Clear specific cache pool',  path: prefix + '/cache/shopware/{pool}',   scope: 'CACHE'       },
-                { method: 'POST',   label: 'Flush cache adapters',       path: prefix + '/cache/adapters',          scope: 'CACHE'       },
+                { method: 'POST',   label: 'Flush cache adapters',       path: prefix + '/cache/adapters',          scope: 'ADMIN'       },
                 { method: 'GET',    label: 'Diag: Env',                  path: prefix + '/diag/env',                scope: 'DIAGNOSTICS' },
                 { method: 'GET',    label: 'Diag: Config',               path: prefix + '/diag/config',             scope: 'DIAGNOSTICS' },
                 { method: 'GET',    label: 'Diag: Logs',                 path: prefix + '/diag/logs',               scope: 'DIAGNOSTICS' },
