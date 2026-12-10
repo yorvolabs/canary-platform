@@ -53,6 +53,9 @@ jobs:
         id: tag
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not a vX.Y.Z tag."; exit 1; }
+          # On a tag push, actions/checkout stores the tag as a lightweight ref to
+          # the commit, without its annotation. Fetch the tag object itself.
+          git fetch --quiet --force --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
           git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "::error::Tag $TAG does not exist."; exit 1; }
           [ "$(git cat-file -t "$TAG")" = tag ] || { echo "::error::$TAG is a lightweight tag; release tags are annotated."; exit 1; }
 
