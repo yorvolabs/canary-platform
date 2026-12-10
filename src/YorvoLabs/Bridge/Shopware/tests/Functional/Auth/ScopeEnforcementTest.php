@@ -7,7 +7,7 @@ namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Functional\Auth;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Cache\CacheItemPoolInterface;
+use Shopware\Core\Framework\Adapter\Cache\CacheClearer;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -206,8 +206,8 @@ final class ScopeEnforcementTest extends TestCase
 
         $dispatcher->addSubscriber($subscriber);
 
-        $cachePool = $this->createStub(CacheItemPoolInterface::class);
-        $controller = new AdapterFlushController($this->responseFactory, $cachePool);
+        $cacheClearer = $this->createStub(CacheClearer::class);
+        $controller = new AdapterFlushController($this->responseFactory, $cacheClearer, static fn(): bool => true);
 
         $dispatcher->addListener(
             KernelEvents::REQUEST,
@@ -253,9 +253,9 @@ final class ScopeEnforcementTest extends TestCase
 
         $dispatcher->addSubscriber($subscriber);
 
-        $cachePool = $this->createMock(CacheItemPoolInterface::class);
-        $cachePool->expects(self::once())->method('clear');
-        $controller = new AdapterFlushController($this->responseFactory, $cachePool);
+        $cacheClearer = $this->createMock(CacheClearer::class);
+        $cacheClearer->expects(self::once())->method('clear');
+        $controller = new AdapterFlushController($this->responseFactory, $cacheClearer, static fn(): bool => true);
 
         $dispatcher->addListener(
             KernelEvents::REQUEST,
@@ -302,9 +302,9 @@ final class ScopeEnforcementTest extends TestCase
 
         $dispatcher->addSubscriber($subscriber);
 
-        $cachePool = $this->createMock(CacheItemPoolInterface::class);
-        $cachePool->expects(self::never())->method('clear');
-        $controller = new AdapterFlushController($this->responseFactory, $cachePool);
+        $cacheClearer = $this->createMock(CacheClearer::class);
+        $cacheClearer->expects(self::never())->method('clear');
+        $controller = new AdapterFlushController($this->responseFactory, $cacheClearer, static fn(): bool => true);
 
         $dispatcher->addListener(
             KernelEvents::REQUEST,

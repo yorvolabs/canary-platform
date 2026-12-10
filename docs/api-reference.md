@@ -279,7 +279,12 @@ Clears a single named cache pool.
 
 **Required scope:** `ADMIN` (a `CACHE` token gets `403`).
 
-Clears Shopware's object cache pool (`cache.object`). It clears the same pool as `POST /canary/cache/shopware/object`, but needs the `ADMIN` token and `confirm=true`. It does not clear the HTTP cache or OPcache.
+Flushes every cache, in this order:
+
+1. `shopware`: Shopware's own cache clear, the same as the admin's **Clear caches** and `bin/console cache:clear`. It clears every Shopware cache pool (object, HTTP and the others), bans everything in the reverse proxy if one is configured, and empties the cache directory.
+2. `opcache`: resets OPcache for the PHP-FPM pool that serves the request.
+
+If step 1 fails, step 2 is skipped and the response is `503`. Use it when a partial clear is not enough; expect slower responses while the caches warm up again.
 
 **Query parameters:**
 
@@ -292,12 +297,17 @@ Clears Shopware's object cache pool (`cache.object`). It clears the same pool as
 ```json
 {
   "ok": true,
-  "data": { "flushed": true },
-  "meta": { "request_id": "...", "duration_ms": 40 }
+  "data": {
+    "flushed": true,
+    "cleared": { "shopware": true, "opcache": true }
+  },
+  "meta": { "request_id": "...", "duration_ms": 850 }
 }
 ```
 
-**Response 403** if the token is not the `ADMIN` token. **Response 400** if `confirm=true` is missing. The scope is checked first.
+`opcache` is `false` when OPcache refused the reset, and `null` when OPcache is not available.
+
+**Response 403** if the token is not the `ADMIN` token. **Response 400** if `confirm=true` is missing. The scope is checked first. **Response 503** if Shopware's caches could not be cleared.
 
 ---
 

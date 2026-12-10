@@ -6,6 +6,14 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **`POST /cache/adapters?confirm=true` is now a full cache flush.** It cleared only the object cache pool, the same as `POST /cache/shopware/object`. It now runs Shopware's own cache clear (the admin's "Clear caches", `bin/console cache:clear`: every cache pool, the reverse proxy if configured, the cache directory) and then resets OPcache. The response adds `cleared` (`shopware`, `opcache`); `flushed` is unchanged. It answers `503` when Shopware's caches cannot be cleared. Still ADMIN only, with `confirm=true`.
+
+### Fixed
+
+- **The admin's queue counts showed 0 with Redis or AMQP, and when the queue could not be read.** The Queue tab added up the Doctrine table's queues; it now uses the Messenger counts from `GET /diag/queue` (`transports`), and its breakdown lists the transports when the table is empty. Counts that cannot be read show `—` instead of `0`, and the Overview's queue card says "Queue Unreadable" instead of "Processing Normally" when the metrics endpoint reports `shop_queue_up` = `0`.
+
 ## [1.4.1] — 2026-12-10
 
 ### Fixed
