@@ -926,6 +926,8 @@
                         </div>
                         <sw-button size="small" variant="danger"
                                    :isLoading="cacheResetPending"
+                                   :disabled="!canOperate"
+                                   v-tooltip="{ message: $tc('yorvoLabsCanary.acl.operatorRequired'), disabled: canOperate }"
                                    @click="resetOpcache">
                             <span>Reset OPcache</span>
                         </sw-button>
@@ -965,10 +967,12 @@
                                 <div class="co-action-panel__label">Action</div>
                                 <sw-button variant="ghost"
                                            :isLoading="cacheShopwarePending"
+                                           :disabled="!canOperate"
                                            @click="clearShopwareCache">
                                     <span>Clear All Caches</span>
                                 </sw-button>
-                                <div class="co-action-panel__hint">No PHP restart required</div>
+                                <div v-if="canOperate" class="co-action-panel__hint">No PHP restart required</div>
+                                <div v-else class="co-action-panel__hint" v-text="$tc('yorvoLabsCanary.acl.operatorRequired')"></div>
                             </div>
                         </div>
                     </div>

@@ -41,6 +41,18 @@
             "entries":      "entries",
             "notFound":     "No audit log yet",
             "notFoundHint": "Canary has not recorded any access events. Audit logging begins once the first external API call is made."
+        },
+        "acl": {
+            "operatorRequired": "Requires the \"Run cache actions\" permission for YorvoLabs Canary."
+        }
+    },
+    "sw-privileges": {
+        "additional_permissions": {
+            "canary": {
+                "label":    "YorvoLabs Canary",
+                "viewer":   "View dashboard",
+                "operator": "Run cache actions (OPcache reset, clear caches)"
+            }
         }
     }
 }

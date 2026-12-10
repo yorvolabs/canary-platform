@@ -1,3 +1,4 @@
+import './acl';
 import './page/canary-overview';
 import enGB from '../../snippet/en-GB.json';
 import deDE from '../../snippet/de-DE.json';
@@ -21,6 +22,9 @@ Module.register('yorvolabs-canary', {
         overview: {
             component: 'canary-overview',
             path: 'overview',
+            meta: {
+                privilege: 'canary.viewer',
+            },
         },
     },
 
@@ -31,5 +35,6 @@ Module.register('yorvolabs-canary', {
         icon: 'regular-cog',
         parent: 'sw-settings',
         position: 90,
+        privilege: 'canary.viewer',
     }],
 });

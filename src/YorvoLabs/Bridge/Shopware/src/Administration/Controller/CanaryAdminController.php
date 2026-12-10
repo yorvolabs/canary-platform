@@ -24,7 +24,9 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  * Shopware's admin JWT. This controller forwards requests to the underlying
  * services directly — no HTTP round-trip, no Canary token in the browser.
  *
- * ACL permission required: canary:viewer
+ * ACL permission required: canary:viewer to read; canary:operator for the
+ * cache actions (OPcache reset, Shopware cache clear). Both are assignable in
+ * Settings → Users & permissions → Roles → Additional permissions.
  */
 #[Route(defaults: [
     PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [ApiRouteScope::ID],
@@ -158,7 +160,7 @@ final class CanaryAdminController
     #[Route(
         path: '/api/_action/canary/cache/opcache/reset',
         name: 'api.action.canary.cache.opcache.reset',
-        defaults: [PlatformRequest::ATTRIBUTE_ACL => ['canary:viewer']],
+        defaults: [PlatformRequest::ATTRIBUTE_ACL => ['canary:operator']],
         methods: ['POST']
     )]
     public function cacheOpcacheReset(Request $request): Response
@@ -169,7 +171,7 @@ final class CanaryAdminController
     #[Route(
         path: '/api/_action/canary/cache/shopware',
         name: 'api.action.canary.cache.shopware',
-        defaults: [PlatformRequest::ATTRIBUTE_ACL => ['canary:viewer']],
+        defaults: [PlatformRequest::ATTRIBUTE_ACL => ['canary:operator']],
         methods: ['POST']
     )]
     public function cacheShopwareClear(Request $request): Response

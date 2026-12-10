@@ -113,6 +113,8 @@ const DEMO = {
 Component.register('canary-overview', {
     template,
 
+    inject: ['acl'],
+
     data() {
         return {
             activeTab: 'overview',
@@ -170,6 +172,11 @@ Component.register('canary-overview', {
     },
 
     computed: {
+        // Cache actions need the operator permission (canary:operator on the server too).
+        canOperate() {
+            return this.acl.can('canary.operator');
+        },
+
         statusVariant() {
             if (!this.readiness) return 'neutral';
             const map = { pass: 'success', warn: 'warning', fail: 'danger' };
@@ -644,7 +651,7 @@ Component.register('canary-overview', {
         },
 
         resetOpcache() {
-            if (this.cacheResetPending) return;
+            if (this.cacheResetPending || !this.canOperate) return;
             this.cacheResetPending = true;
             this.errors.cache = null;
             this._httpClient()
@@ -658,7 +665,7 @@ Component.register('canary-overview', {
         },
 
         clearShopwareCache() {
-            if (this.cacheShopwarePending) return;
+            if (this.cacheShopwarePending || !this.canOperate) return;
             this.cacheShopwarePending = true;
             this.errors.cache = null;
             this._httpClient()

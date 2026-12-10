@@ -2,7 +2,16 @@
 
 The Shopware bridge includes a full Vue.js admin module accessible at **Settings → YorvoLabs Canary** in the Shopware administration panel.
 
-Access requires the `canary:viewer` ACL privilege. Assign this privilege to any admin role that should be able to view the dashboard.
+## Permissions
+
+Administrators can use everything. For other users, give their role one of these in **Settings → Users & permissions → Roles → Additional permissions → YorvoLabs Canary**:
+
+| Permission | Privilege | Allows |
+|---|---|---|
+| View dashboard | `canary:viewer` | Open the dashboard and read every tab |
+| Run cache actions | `canary:operator` | Also reset OPcache and clear the Shopware caches (Tools tab). Includes View dashboard |
+
+Without View dashboard, the module is not in the Settings menu. Without Run cache actions, the cache buttons are disabled, and the server refuses the calls (`403`) as well.
 
 The admin UI communicates with the Canary API through a proxy controller (`/api/_action/canary/*`) protected by Shopware's own JWT authentication. Canary bearer tokens are **not** required for admin UI access — the proxy calls the underlying action methods directly.
 
@@ -67,7 +76,7 @@ Table of all installed Shopware plugins:
 
 ### Logs
 
-Live log tail with PII masking (email addresses → `[EMAIL]`, IPv4 addresses → `[IP]`).
+Live log tail with PII masking (email addresses → `[EMAIL]`, IPv4 and IPv6 addresses → `[IP]`).
 
 - **Log file selector** — Dropdown listing all `.log` files in the log directory, sorted by modification time.
 - **Level filter** — Show only entries at or above a severity level: `debug`, `info`, `notice`, `warning`, `error`, `critical`.

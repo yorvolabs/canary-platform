@@ -6,7 +6,13 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Admin permissions you can assign.** Settings → Users & permissions → Roles → Additional permissions now lists **YorvoLabs Canary** with **View dashboard** (`canary:viewer`) and **Run cache actions** (`canary:operator`). Until now `canary:viewer` could not be given to a role in the admin, so only administrators could use the dashboard.
+
 ### Changed
+
+- **The admin's cache actions need `canary:operator`.** Resetting OPcache and clearing the Shopware caches from the Tools tab required only `canary:viewer`. They now need **Run cache actions**; without it the buttons are disabled and the server answers `403`. Administrators are not affected. The module is hidden from the Settings menu for users without View dashboard.
 
 - **`POST /cache/adapters?confirm=true` is now a full cache flush.** It cleared only the object cache pool, the same as `POST /cache/shopware/object`. It now runs Shopware's own cache clear (the admin's "Clear caches", `bin/console cache:clear`: every cache pool, the reverse proxy if configured, the cache directory) and then resets OPcache. The response adds `cleared` (`shopware`, `opcache`); `flushed` is unchanged. It answers `503` when Shopware's caches cannot be cleared. Still ADMIN only, with `confirm=true`.
 
