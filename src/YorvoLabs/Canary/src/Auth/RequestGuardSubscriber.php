@@ -56,7 +56,8 @@ use YorvoLabs\Canary\Response\ResponseFactory;
  * resolvePath() — a single place to update when new endpoint groups are added.
  *
  * Audit: every main request that reaches layer 1 or beyond produces exactly one
- * audit record. Rejections are recorded with the guard's status code when they
+ * audit record. If the audit logger throws, the error goes to PHP's error log
+ * and the response is unchanged. Rejections are recorded with the guard's status code when they
  * happen. Requests that pass every layer are recorded on kernel.response with
  * the status code of the response actually sent (controller result, or the
  * error response if the controller threw). Not audited: layer-0 404s (unknown
@@ -276,7 +277,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
         AuthFailureReason|null $failureReason,
         string|null $tokenFingerprint = null,
     ): void {
-        $this->auditLogger->log(new AuditRecord(
+        $record = new AuditRecord(
             timestamp: new \DateTimeImmutable(),
             ip: $ip,
             scope: $scope,
@@ -286,6 +287,21 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             durationMs: (int) round((microtime(true) - $startedAt) * 1000),
             failureReason: $failureReason,
             tokenFingerprint: $tokenFingerprint,
-        ));
+        );
+
+        // A failed audit write must not change the response: for a passed
+        // request the controller has already run (a cache may already be
+        // cleared), and a rejection stays a rejection. Report it instead.
+        try {
+            $this->auditLogger->log($record);
+        } catch (\Throwable $e) {
+            error_log(sprintf(
+                '[canary] Audit record could not be written (%s %s → %d): %s',
+                $method,
+                $endpoint,
+                $statusCode,
+                $e->getMessage(),
+            ));
+        }
     }
 }

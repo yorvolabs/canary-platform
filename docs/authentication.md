@@ -148,6 +148,8 @@ JSON responses also carry the request ID in the body (`meta.request_id`).
 
 Requests are written to the `canary_audit` Monolog channel; [Audit coverage](#audit-coverage) lists which ones. The Shopware plugin writes this channel to `var/log/canary_audit.log` (no rotation by default; see [Audit log rotation](configuration.md#audit-log-rotation)).
 
+If a record cannot be written (for example the log file is not writable), the request is answered as usual and the failure is written to PHP's error log as `[canary] Audit record could not be written (…)`. Watch for that message, since such requests are missing from the audit log.
+
 Each entry has a message such as `[canary] GET /canary/health/ready → HTTP 200` and these fields:
 
 | Field | Content |

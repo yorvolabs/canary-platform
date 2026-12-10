@@ -393,4 +393,48 @@ final class RequestGuardSubscriberTest extends TestCase
 
         self::assertSame(401, $event->getResponse()?->getStatusCode());
     }
+
+    #[Test]
+    public function a_failing_audit_logger_does_not_change_the_response(): void
+    {
+        $sub = new RequestGuardSubscriber(
+            Options::fromArray(['APP_ENV' => 'dev']),
+            new TokenAuthenticator([
+                TokenScope::CACHE->value => ScopedToken::fromEnv(TokenScope::CACHE, self::CACHE_TOKEN),
+            ]),
+            new IpAllowlistChecker([]),
+            new InMemoryRateLimiter(),
+            new ResponseFactory(),
+            new class implements AuditLoggerInterface {
+                public function log(AuditRecord $record): void
+                {
+                    throw new \RuntimeException('Permission denied');
+                }
+            },
+        );
+
+        $previous = ini_set('error_log', '/dev/null');
+        try {
+            // A rejection is still answered with its own status.
+            $rejected = $this->makeEvent('/canary/cache/opcache');
+            $sub->onKernelRequest($rejected);
+            self::assertSame(401, $rejected->getResponse()?->getStatusCode());
+
+            // A passed request keeps the controller's response.
+            $passed = $this->makeEvent('/canary/cache/opcache', token: self::CACHE_TOKEN);
+            $sub->onKernelRequest($passed);
+            self::assertFalse($passed->hasResponse());
+
+            $response = new Response('ok', 200);
+            $sub->onKernelResponse(new ResponseEvent(
+                $this->createStub(HttpKernelInterface::class),
+                $passed->getRequest(),
+                HttpKernelInterface::MAIN_REQUEST,
+                $response,
+            ));
+            self::assertSame(200, $response->getStatusCode());
+        } finally {
+            ini_set('error_log', $previous === false ? '' : $previous);
+        }
+    }
 }
