@@ -7,8 +7,9 @@ namespace YorvoLabs\Canary\Deploy;
 /**
  * Immutable result from a single DeployHookInterface execution.
  *
- * durationMs is measured by DeployHookRunner and set on the result after
- * the hook completes (or throws).
+ * durationMs is set by the hook itself (use Util\Stopwatch). Only when a
+ * hook throws does DeployHookRunner measure the time and build the failing
+ * result.
  */
 final class DeployHookResult
 {

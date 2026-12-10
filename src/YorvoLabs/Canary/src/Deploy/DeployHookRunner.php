@@ -14,7 +14,8 @@ use YorvoLabs\Canary\Util\Stopwatch;
  * Any hook that throws (despite the contract forbidding it) is caught and
  * recorded as a failing result so a buggy hook cannot abort the deploy sequence.
  *
- * Timing is measured externally so hook implementations do not need to track it.
+ * Hooks report their own duration in their result; the runner measures it
+ * only for a hook that throws.
  */
 final class DeployHookRunner
 {

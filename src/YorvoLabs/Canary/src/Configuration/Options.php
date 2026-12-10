@@ -16,9 +16,11 @@ use YorvoLabs\Canary\Exception\RuntimeException;
  * environment variables and/or plugin config. The core library never reads
  * env vars directly — all configs arrive through this object.
  *
- * The two-tier model from the PRD:
- *   1. Environment variables (primary — CI/CD, infrastructure-as-code)
- *   2. Shopware plugin config (fallback — shared hosting)
+ * Two sources (see fromProvider()):
+ *   1. A config provider, e.g. the Shopware plugin settings: a value set
+ *      there overrides the environment variable.
+ *   2. Environment variables: used for every setting the provider leaves
+ *      empty (CI/CD, infrastructure-as-code).
  *
  * fromEnv() is provided as a convenience for standalone use and testing.
  */

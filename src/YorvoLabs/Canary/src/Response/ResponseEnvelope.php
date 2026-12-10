@@ -12,7 +12,7 @@ namespace YorvoLabs\Canary\Response;
  *   "ok": true,
  *   "data": { ... },
  *   "meta": {
- *     "request_id": "canary-550e8400...",
+ *     "request_id": "canary-3f2a9c1b7e4d8a60",
  *     "duration_ms": 12
  *   }
  * }

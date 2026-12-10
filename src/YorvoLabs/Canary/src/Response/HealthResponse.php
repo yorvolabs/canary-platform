@@ -20,7 +20,7 @@ use YorvoLabs\Canary\Health\HealthStatus;
  *     { "name": "database", "status": "pass", "duration_ms": 3 }
  *   ],
  *   "meta": {
- *     "request_id": "canary-550e8400...",
+ *     "request_id": "canary-3f2a9c1b7e4d8a60",
  *     "duration_ms": 12
  *   }
  * }
