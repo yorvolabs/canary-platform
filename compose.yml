@@ -25,13 +25,22 @@
 #   docker compose up -d && make install
 #   make test
 
+# Every image and container carries org.yorvolabs.project=canary, so workstation
+# cleanup and audits can filter on it. Named volumes are not labelled: adding
+# labels to existing volumes makes Compose want to recreate them (data loss).
+x-canary-labels: &canary-labels
+  org.yorvolabs.project: canary
+
 services:
 
   # ── PHP dev container ───────────────────────────────────────────────────────
   php:
+    labels: *canary-labels
     build:
       context: .
       dockerfile: docker/php/Dockerfile
+      labels:
+        org.yorvolabs.project: canary
       args:
         PHP_VERSION: ${PHP_VERSION:-8.4}
         XDEBUG: ${XDEBUG:-false}
@@ -57,6 +66,7 @@ services:
 
   # ── MySQL 8 ─────────────────────────────────────────────────────────────────
   mysql:
+    labels: *canary-labels
     image: mysql:8.0
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
@@ -76,6 +86,7 @@ services:
 
   # ── Redis 7 ─────────────────────────────────────────────────────────────────
   redis:
+    labels: *canary-labels
     image: redis:7-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -87,6 +98,7 @@ services:
 
   # ── Elasticsearch 8 (profile: es | shopware) ────────────────────────────────
   elasticsearch:
+    labels: *canary-labels
     image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
     profiles: [es, shopware]
     environment:
@@ -113,9 +125,12 @@ services:
   #   SHOPWARE_VERSION=~6.6.0 docker compose --profile shopware build shopware
   #   SHOPWARE_VERSION=~6.7.0 docker compose --profile shopware build shopware
   shopware:
+    labels: *canary-labels
     build:
       context: .
       dockerfile: docker/shopware/Dockerfile
+      labels:
+        org.yorvolabs.project: canary
       args:
         PHP_VERSION: ${PHP_VERSION:-8.4}
         SHOPWARE_VERSION: ${SHOPWARE_VERSION:-~6.6.0}
