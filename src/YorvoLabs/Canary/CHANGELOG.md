@@ -6,6 +6,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.3] — 2026-12-10
+
+### Summary
+
+Callers with a valid token keep access when an endpoint group's shared rate-limit bucket is used up, and public liveness is no longer rate limited.
+
 ### Changed
 
 - **Rate limiting of authenticated callers in a full group.** When an endpoint group is at its bucket cap and the shared bucket for new IPs is used up, a request with a valid token for the endpoint is now counted in a bucket of its own, keyed by the token (`token:<group>:<fingerprint>`, at most one per configured token and group), instead of being refused. `RateLimitResult` has a new `shared` flag (default `false`, also accepted by `allow()` and `deny()`) that tells the guard a result came from a shared bucket; custom `RateLimiterInterface` implementations without shared buckets need no change. See "Rate limiting" in `docs/configuration.md`.

@@ -6,9 +6,15 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.3] — 2026-12-10
+
+### Summary
+
+Callers with a valid token keep access when an endpoint group's shared rate-limit bucket is used up, and public liveness is no longer rate limited.
+
 ### Changed
 
-- Requires the next `yorvolabs/canary` release: in a group at its bucket cap, callers with a valid token are counted in a bucket of their own once the shared bucket is used up, and public liveness is no longer rate limited (see the core changelog). Rate limit stats (`active_buckets_by_group`) show these token buckets as group `token`; the `public` group no longer appears.
+- Requires `yorvolabs/canary` ^1.5.3: in a group at its bucket cap, callers with a valid token are counted in a bucket of their own once the shared bucket is used up, and public liveness is no longer rate limited (see the core changelog). Rate limit stats (`active_buckets_by_group`) show these token buckets as group `token`; the `public` group no longer appears.
 
 ## [1.5.2] — 2026-12-10
 
