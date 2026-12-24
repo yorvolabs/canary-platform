@@ -110,14 +110,25 @@ final class DiskSpaceCheck implements HealthCheckInterface
 
 ## Registering in Shopware
 
-Register the class as a service with the `canary.health_check` tag, in your plugin's `src/Resources/config/services.xml`:
+Register the class as a service with the `canary.health_check` tag, in your plugin's `src/Resources/config/services.php`:
 
-```xml
-<service id="MyPlugin\Canary\DiskSpaceCheck">
-    <argument>%kernel.project_dir%</argument>
-    <tag name="canary.health_check"/>
-</service>
+```php
+<?php
+
+declare(strict_types=1);
+
+use MyPlugin\Canary\DiskSpaceCheck;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+
+return static function (ContainerConfigurator $container): void {
+    $container->services()
+        ->set(DiskSpaceCheck::class)
+        ->args(['%kernel.project_dir%'])
+        ->tag('canary.health_check');
+};
 ```
+
+Shopware 6.8 no longer loads `services.xml`; on 6.6 and 6.7 the XML form still works.
 
 Then run `bin/console cache:clear`. `HealthCheckRunner` receives every service with this tag (a `tagged_iterator`) and runs them one after another.
 

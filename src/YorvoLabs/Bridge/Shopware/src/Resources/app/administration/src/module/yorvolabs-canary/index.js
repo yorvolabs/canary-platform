@@ -1,10 +1,9 @@
 import './acl';
 import './page/canary-overview';
-import enGB from '../../snippet/en-GB.json';
-import deDE from '../../snippet/de-DE.json';
 
 const { Module } = Shopware;
 
+// Shopware loads src/snippet/<locale>.json itself; 6.8 rejects a `snippets` property here.
 Module.register('yorvolabs-canary', {
     type: 'plugin',
     name: 'yorvoLabsCanary.general.name',
@@ -12,11 +11,6 @@ Module.register('yorvolabs-canary', {
     description: 'yorvoLabsCanary.general.description',
     color: '#ff6900',
     icon: 'regular-cog',
-
-    snippets: {
-        'en-GB': enGB,
-        'de-DE': deDE,
-    },
 
     routes: {
         overview: {

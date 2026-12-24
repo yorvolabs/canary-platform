@@ -33,10 +33,8 @@ final class ElasticsearchCheckTest extends TestCase
     {
         $check = new ElasticsearchCheck($hosts);
         $method = new \ReflectionMethod(ElasticsearchCheck::class, 'parseFirstHost');
-        $method->setAccessible(true);
 
         $prop = new \ReflectionProperty(ElasticsearchCheck::class, 'hosts');
-        $prop->setAccessible(true);
 
         self::assertSame($expected, $method->invoke($check, $prop->getValue($check)));
     }

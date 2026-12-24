@@ -16,10 +16,10 @@ use YorvoLabs\Canary\Contract\AuditLoggerInterface;
  *
  * By default the plugin writes the channel to var/log/canary_audit.log with a
  * plain stream handler: no rotation, no retention limit. Rotation (for example
- * 30 daily files) is configuration you add in monolog.yaml; monolog.xml has an
+ * 30 daily files) is configuration you add in monolog.yaml; monolog.php has an
  * example.
  *
- * The logger is injected via the monolog.logger tag in monolog.xml, which
+ * The logger is injected via the monolog.logger tag in monolog.php, which
  * causes Symfony to replace the generic $logger argument with the
  * canary_audit channel instance (monolog.logger.canary_audit).
  */

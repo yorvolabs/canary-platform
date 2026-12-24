@@ -317,7 +317,7 @@ final class CanaryAdminController
     /**
      * The audit log written by the plugin's default handler is canary_audit.log.
      * If the channel was switched to Monolog's rotating_file handler (see
-     * monolog.xml), files are named canary_audit-YYYY-MM-DD.log; then the newest
+     * monolog.php), files are named canary_audit-YYYY-MM-DD.log; then the newest
      * one is used.
      */
     private function resolveAuditLogFile(): ?string
