@@ -76,7 +76,7 @@ final class RequestGuardSubscriberKernelTest extends TestCase
         $auditRecords = &$this->auditRecords;
         $auditLogger  = new class ($auditRecords) implements AuditLoggerInterface {
             /** @var list<AuditRecord> */
-            private array $records; // @phpstan-ignore property.onlyWritten
+            private array $records;
             /** @param list<AuditRecord> $records */
             public function __construct(array &$records)
             {
@@ -209,7 +209,7 @@ final class RequestGuardSubscriberKernelTest extends TestCase
         $tokenMap    = [TokenScope::MONITORING->value => ScopedToken::fromEnv(TokenScope::MONITORING, self::MONITORING_TOKEN)];
         $auditLogger = new class ($this->auditRecords) implements AuditLoggerInterface {
             /** @var list<AuditRecord> */
-            private array $records; // @phpstan-ignore property.onlyWritten
+            private array $records;
             /** @param list<AuditRecord> $records */
             public function __construct(array &$records)
             {
