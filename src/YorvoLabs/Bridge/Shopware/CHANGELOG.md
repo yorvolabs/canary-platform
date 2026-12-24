@@ -4,7 +4,11 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] — 2026-12-24
+
+### Summary
+
+Canary can now send a test mail on request, so you can confirm that a shop's mail works without waiting for an order.
 
 After updating, run `bin/console plugin:update YorvoLabsCanary`: this version adds a database table.
 
@@ -15,6 +19,7 @@ After updating, run `bin/console plugin:update YorvoLabsCanary`: this version ad
 ### Changed
 
 - `/diag/env` and `/diag/config` redact values whose name contains `recipient`.
+- Requires `yorvolabs/canary` ^1.7.0, which has the new token scope and setting.
 - If `CANARY_FEATURES` is set, add `mail` to it to use the new endpoint.
 
 ### Fixed
