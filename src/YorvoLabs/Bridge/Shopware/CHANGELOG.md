@@ -4,7 +4,11 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.6.0] — 2026-12-24
+
+### Summary
+
+Canary now warns when a shop can no longer send mail or its scheduled tasks stop running, and the admin dashboard loads on Shopware 6.7.
 
 ### Added
 
@@ -15,7 +19,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`mailer_transport` configuration check** now checks the settings Shopware really uses: the mail agent from the admin's mailer settings, and `MAILER_DSN` only when no agent is set. It newly fails when delivery is disabled, when the agent or its sendmail options are not valid, and when the SMTP host is missing; it no longer fails for a missing `MAILER_DSN` when an agent is set. `detail` has the source and transport, never hosts or credentials.
 - The plugin has its first database migration (table `yorvolabs_canary_mail_state`). Run `bin/console plugin:update YorvoLabsCanary` after updating; until then `mail_delivery` warns that the table is missing. Uninstalling without keeping the plugin's data drops the table.
-- Requires the core package release with `Options::getMailFailureThreshold()` and `Options::getScheduledTaskOverdueMinutes()`.
+- Requires `yorvolabs/canary` ^1.6.0, which has the settings for the two new checks.
 
 ### Fixed
 

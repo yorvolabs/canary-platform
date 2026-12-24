@@ -43,7 +43,7 @@ Security fixes go into the latest minor version. Update to it.
 
 | Version | Supported |
 |---|---|
-| 1.5.x | Yes |
-| < 1.5 | No |
+| 1.6.x | Yes |
+| < 1.6 | No |
 
 Core (`yorvolabs/canary`) and the Shopware plugin (`yorvolabs/canary-bridge-shopware`) are released together with the same version number, so this table covers both.
