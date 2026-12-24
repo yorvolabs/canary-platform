@@ -36,6 +36,13 @@
         </input-field>
 
         <input-field type="password">
+            <name>tokenMail</name>
+            <label>Mail Test Token</label>
+            <label lang="de-DE">Mailtest-Token</label>
+            <helpText>Bearer token for the test mail endpoint /mail/test (CANARY_TOKEN_MAIL). Several tokens, comma-separated, are all accepted (for rotation). Leave blank to use the environment variable.</helpText>
+        </input-field>
+
+        <input-field type="password">
             <name>tokenAdmin</name>
             <label>Admin Token</label>
             <label lang="de-DE">Admin-Token</label>
@@ -99,6 +106,13 @@
             <label>Failed Mails Threshold</label>
             <label lang="de-DE">Fehlgeschlagene-Mails-Schwellenwert</label>
             <helpText>The mail_delivery health check warns after this many failed mails in a row (CANARY_MAIL_FAILURE_THRESHOLD, at least 1, default 2).</helpText>
+        </input-field>
+
+        <input-field type="text">
+            <name>mailTestRecipient</name>
+            <label>Test Mail Recipient</label>
+            <label lang="de-DE">Empfänger der Testmail</label>
+            <helpText>The one address that POST /mail/test sends to (CANARY_MAIL_TEST_RECIPIENT). Without it, no test mails are sent.</helpText>
         </input-field>
     </card>
 

@@ -120,6 +120,32 @@
             <tag name="kernel.event_subscriber"/>
         </service>
 
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailSettings">
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument type="service" id="parameter_bag"/>
+        </service>
+
+        <!-- Test mail endpoint. The transport is a closure: building it throws when the
+             mailer settings are invalid, which must be a result and not an error 500. -->
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailTestQuota">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+        </service>
+
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\TestMailSender">
+            <argument type="service_closure" id="mailer.transports"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailResultSubscriber"/>
+        </service>
+
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Controller\Mail\TestMailController">
+            <argument type="service" id="YorvoLabs\Canary\Response\ResponseFactory"/>
+            <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailSettings"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailTestQuota"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\TestMailSender"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailErrorSummary"/>
+            <tag name="controller.service_arguments"/>
+        </service>
+
         <service id="YorvoLabs\Canary\Bridge\Shopware\Health\MailDeliveryCheck">
             <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore"/>
             <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
@@ -260,8 +286,7 @@
 
         <service id="YorvoLabs\Canary\Bridge\Shopware\Diagnostics\MailerTransportCheck">
             <argument>%env(default:canary.env_default:MAILER_DSN)%</argument>
-            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
-            <argument type="service" id="parameter_bag"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailSettings"/>
             <tag name="canary.diagnostic"/>
         </service>
 

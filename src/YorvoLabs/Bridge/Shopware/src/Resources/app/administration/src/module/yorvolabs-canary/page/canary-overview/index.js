@@ -90,6 +90,7 @@ const DEMO = {
             cache:       { label: 'Cache management',                         configured: true  },
             diagnostics: { label: 'Diagnostics (env, logs, queue)',           configured: false },
             deploy:      { label: 'Deployment lifecycle',                     configured: false },
+            mail:        { label: 'Mail test (sends one fixed mail)',         configured: false },
             admin:       { label: 'Admin (all scopes)',                       configured: false },
         },
         rate_limits: { health: 60, mutation: 10 },
@@ -421,6 +422,7 @@ Component.register('canary-overview', {
                 { method: 'GET',    label: 'Maintenance mode status',    path: prefix + '/deploy/maintenance',      scope: 'DEPLOY'      },
                 { method: 'PUT',    label: 'Enable maintenance mode',    path: prefix + '/deploy/maintenance',      scope: 'DEPLOY'      },
                 { method: 'DELETE', label: 'Disable maintenance mode',   path: prefix + '/deploy/maintenance',      scope: 'DEPLOY'      },
+                { method: 'POST',   label: 'Send test mail',             path: prefix + '/mail/test',               scope: 'MAIL'        },
             ].map((e) => ({ ...e, url: base + e.path }));
         },
     },

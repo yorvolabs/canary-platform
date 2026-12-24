@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace YorvoLabs\Canary\Bridge\Shopware\Diagnostics;
 
-use Shopware\Core\System\SystemConfig\SystemConfigService;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
+use YorvoLabs\Canary\Bridge\Shopware\Mail\MailSettings;
 use YorvoLabs\Canary\Contract\DiagnosticsInterface;
 use YorvoLabs\Canary\Diagnostics\DiagnosticsResult;
 
@@ -26,8 +25,7 @@ final class MailerTransportCheck implements DiagnosticsInterface
 
     public function __construct(
         private readonly string $mailerDsn,
-        private readonly SystemConfigService $systemConfig,
-        private readonly ParameterBagInterface $parameters,
+        private readonly MailSettings $settings,
     ) {}
 
     public function getName(): string
@@ -38,13 +36,14 @@ final class MailerTransportCheck implements DiagnosticsInterface
     public function execute(): DiagnosticsResult
     {
         try {
-            $agent = $this->setting('emailAgent');
+            $agent      = $this->settings->get('emailAgent');
+            $disabledBy = $this->settings->disabledBy();
 
-            if ($this->systemConfig->get('core.mailerSettings.disableDelivery')) {
+            if ($disabledBy === MailSettings::DISABLED_BY_SETTINGS) {
                 return $this->fail('Mail delivery is disabled in the mailer settings: the shop sends no mail');
             }
 
-            if ($this->disabledByStaging()) {
+            if ($disabledBy !== null) {
                 return $this->fail('Mail delivery is disabled because the shop is in staging mode');
             }
 
@@ -63,11 +62,11 @@ final class MailerTransportCheck implements DiagnosticsInterface
         $detail = ['source' => 'admin', 'transport' => $agent];
 
         if ($agent === 'local') {
-            $options = preg_split('/\s+/', trim($this->setting('sendMailOptions')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $options = preg_split('/\s+/', trim($this->settings->get('sendMailOptions')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
             if (array_diff($options, self::SENDMAIL_OPTIONS) !== []) {
                 return $this->fail('The sendmail options in the mailer settings are not valid: the shop cannot send mail', $detail);
             }
-        } elseif (trim($this->setting('host')) === '') {
+        } elseif (trim($this->settings->get('host')) === '') {
             return $this->fail('The mailer settings have no SMTP host', $detail);
         }
 
@@ -94,23 +93,6 @@ final class MailerTransportCheck implements DiagnosticsInterface
         }
 
         return $this->pass("MAILER_DSN is used, with the transport \"{$detail['transport']}\".", $detail);
-    }
-
-    /** Newer Shopware versions stop mails in staging mode, unless configured otherwise. */
-    private function disabledByStaging(): bool
-    {
-        $parameter = 'shopware.staging.mailing.disable_delivery';
-
-        return $this->systemConfig->get('core.staging')
-            && $this->parameters->has($parameter)
-            && $this->parameters->get($parameter);
-    }
-
-    private function setting(string $name): string
-    {
-        $value = $this->systemConfig->get('core.mailerSettings.' . $name);
-
-        return is_scalar($value) ? (string) $value : '';
     }
 
     /** @param array<string, mixed> $detail */

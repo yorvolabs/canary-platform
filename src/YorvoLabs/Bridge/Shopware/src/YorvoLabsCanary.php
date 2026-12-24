@@ -14,6 +14,7 @@ use Symfony\Component\DependencyInjection\Loader\XmlFileLoader;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use YorvoLabs\Canary\Bridge\Shopware\DependencyInjection\RegisterApiPrefixPass;
 use YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore;
+use YorvoLabs\Canary\Bridge\Shopware\Mail\MailTestQuota;
 use YorvoLabs\Canary\Configuration\RoutePrefix;
 
 class YorvoLabsCanary extends Plugin
@@ -70,6 +71,7 @@ class YorvoLabsCanary extends Plugin
             "DELETE FROM system_config WHERE configuration_key LIKE 'YorvoLabsCanary.%'",
         );
         $connection->executeStatement('DROP TABLE IF EXISTS ' . MailStateStore::TABLE);
+        $connection->executeStatement('DROP TABLE IF EXISTS ' . MailTestQuota::TABLE);
     }
 
     public function configureRoutes(RoutingConfigurator $routes, string $environment): void
@@ -81,6 +83,7 @@ class YorvoLabsCanary extends Plugin
         $routes->import($controllerDir . '/Cache/', 'attribute')->prefix($prefix);
         $routes->import($controllerDir . '/Deploy/', 'attribute')->prefix($prefix);
         $routes->import($controllerDir . '/Diagnostics/', 'attribute')->prefix($prefix);
+        $routes->import($controllerDir . '/Mail/', 'attribute')->prefix($prefix);
 
         // Admin proxy routes live at /api/_action/canary/* — no Canary prefix applied.
         $adminDir = $this->getPath() . '/Administration';

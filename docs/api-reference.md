@@ -32,6 +32,7 @@ See [Authentication](authentication.md) for scopes, tokens and the order of the 
 | `GET` | [`/canary/diag/logs`](#get-canarydiaglogs) | `DIAGNOSTICS` | `diagnostics` | Tail of the newest log file |
 | `GET` | [`/canary/diag/queue`](#get-canarydiagqueue) | `DIAGNOSTICS` | `diagnostics` | Message queue counts and workers |
 | `GET` | [`/canary/diag/plugins`](#get-canarydiagplugins) | `DIAGNOSTICS` | `diagnostics` | Installed plugins |
+| `POST` | [`/canary/mail/test`](#post-canarymailtest) | `MAIL` | `mail` | Send one test mail to the configured address |
 
 The `ADMIN` token works for every endpoint. The feature group is the name used in `CANARY_FEATURES` ([Configuration](configuration.md#feature-flags)).
 
@@ -43,7 +44,7 @@ The Shopware admin uses separate routes under `/api/_action/canary/*`; see [Admi
 
 ### Success
 
-JSON endpoints return this envelope with status `200`:
+JSON endpoints return this envelope with status `200` ([`/mail/test`](#post-canarymailtest) also uses it with other statuses, then with `"ok": false`):
 
 ```json
 {
@@ -575,7 +576,7 @@ Scope `DIAGNOSTICS`, feature group `diagnostics`, rate-limit group `mutation`.
 
 ### `GET /canary/diag/env`
 
-PHP runtime, Shopware version and environment variables. Only variables with upper-case names (`A-Z`, digits, `_`) are listed. A value is replaced with `[REDACTED]` when its name contains, in any case, `token`, `password`, `pass`, `secret`, `key`, `dsn`, `auth`, `credential`, `private` or `jwt`.
+PHP runtime, Shopware version and environment variables. Only variables with upper-case names (`A-Z`, digits, `_`) are listed. A value is replaced with `[REDACTED]` when its name contains, in any case, `token`, `password`, `pass`, `secret`, `key`, `dsn`, `recipient`, `auth`, `credential`, `private` or `jwt`.
 
 **Parameters:** none.
 
@@ -739,6 +740,49 @@ All Shopware plugins, installed or not, sorted by name.
 
 ---
 
+## Mail endpoint
+
+Scope `MAIL`, feature group `mail`, rate-limit group `mutation`.
+
+### `POST /canary/mail/test`
+
+Sends one fixed plain-text mail through the shop's mail transport, in this request and never through the queue, and reports whether the mail server accepted it. The recipient is [`CANARY_MAIL_TEST_RECIPIENT`](configuration.md#test-mail); the sender is the shop's email address (basic information), or else the sender address of the mailer settings.
+
+**Parameters:** none. Anything sent with the request is ignored.
+
+**Responses:**
+
+| `data.result` | Status | Meaning |
+|---|---|---|
+| `sent` | `200` | The mail server accepted the mail. This does not prove that it reached the inbox |
+| `failed` | `503` | The mail could not be sent; `message` has the error |
+| `disabled` | `409` | Mail delivery is disabled in the mailer settings, or by staging mode |
+| `discarded` | `409` | The shop uses a `null://` transport, which throws mails away |
+| `not_configured` | `409` | The recipient or the sender is missing or is not one valid address |
+
+```json
+{
+  "ok": false,
+  "data": {
+    "result": "failed",
+    "message": "TransportException: Connection to \"[IP]:25\" timed out.",
+    "send_ms": 10018
+  },
+  "meta": { "request_id": "canary-3f2a9c1b7e4d8a60", "duration_ms": 10055 }
+}
+```
+
+`message` is there for every result except `sent`, with addresses and credentials masked. `send_ms` is there for `sent` and `failed`. The response never contains the recipient.
+
+Two more cases use the normal [error format](#errors):
+
+- `429`: 6 test mails were already sent within the hour, for the whole shop. `Retry-After` has the seconds until the next one is possible. The [rate limit](#rate-limiting) per IP applies as well.
+- `503` with `SERVICE_UNAVAILABLE`: the test mail could not be counted, so none was sent (after an update, run `bin/console plugin:update YorvoLabsCanary`), or the settings could not be read.
+
+While sending, each network step may take 10 seconds, so give the client a timeout of about 60 seconds. A `sendmail` program that hangs is not covered by this.
+
+---
+
 ## Admin UI proxy endpoints
 
 The Shopware admin calls these routes instead of the endpoints above. They are not under the Canary prefix, and they use Shopware's admin API authentication (an admin JWT) and ACL privileges instead of Canary tokens. Canary's access checks (token, IP allowlist, HTTPS, rate limit, `CANARY_FEATURES`) do not apply to them. Authentication and ACL failures use Shopware's error format. See [Admin UI](admin-ui.md#permissions).
@@ -795,6 +839,7 @@ Newest first.
     "cache":       { "label": "Cache management",                        "configured": false, "count": 0 },
     "diagnostics": { "label": "Diagnostics (env, logs, queue)",          "configured": true,  "count": 2 },
     "deploy":      { "label": "Deployment lifecycle",                    "configured": true,  "count": 1 },
+    "mail":        { "label": "Mail test (sends one fixed mail)",        "configured": false, "count": 0 },
     "admin":       { "label": "Admin (all scopes)",                      "configured": true,  "count": 1 }
   },
   "rate_limits": { "health": 60, "mutation": 10 },

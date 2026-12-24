@@ -25,14 +25,14 @@ All classes are under the `YorvoLabs\Canary\` namespace. The core has no control
 |---|---|---|
 | `AuditLoggerInterface` implementation | Yes | The guard writes one audit record per request through it; the core ships no implementation |
 | Service wiring | Yes | Options, guard, authenticator, allowlist, rate limiter, runners |
-| Controllers and routes | Yes | Under the route prefix and one of the four endpoint groups |
+| Controllers and routes | Yes | Under the route prefix and one of the five endpoint groups |
 | `HealthCheckInterface` implementations | Recommended | At least a database check; see [Health checks](health-checks.md) |
 | `ConfigProviderInterface` implementation | No | Only if settings come from somewhere other than environment variables |
 | Other `RateLimiterInterface` implementation | No | For example Redis; see [Custom rate limiter](#custom-rate-limiter) |
 
 ## How the guard treats paths
 
-The guard only handles paths that start with the route prefix (default `/canary`). Under it, the path must start with one of four endpoint groups, which decide the required token scope and the rate-limit group:
+The guard only handles paths that start with the route prefix (default `/canary`). Under it, the path must start with one of five endpoint groups, which decide the required token scope and the rate-limit group:
 
 | Path | Scope | Rate-limit group | Limit setting |
 |---|---|---|---|
@@ -40,6 +40,7 @@ The guard only handles paths that start with the route prefix (default `/canary`
 | `{prefix}/cache/...` | `cache` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
 | `{prefix}/diag/...` | `diagnostics` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
 | `{prefix}/deploy/...` | `deploy` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
+| `{prefix}/mail/...` | `mail` | `mutation` | `CANARY_RATE_LIMIT_MUTATION` |
 
 Any other path under the prefix gets `404` before it reaches a controller. A route outside the prefix is not guarded at all. So put every Canary route under the prefix and one of these groups. The full order of checks is in [Authentication](../authentication.md#authentication-flow).
 

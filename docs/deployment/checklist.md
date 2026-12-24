@@ -18,6 +18,7 @@ bin/console canary:token:generate monitoring
 bin/console canary:token:generate cache
 bin/console canary:token:generate diagnostics
 bin/console canary:token:generate deploy
+bin/console canary:token:generate mail     # optional: test mails
 bin/console canary:token:generate admin    # optional supertoken: covers every scope
 ```
 
@@ -92,6 +93,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer wrong-token" 
 - [ ] Prometheus scrape job with the monitoring token; Prometheus's default `Accept` header gets the Prometheus text format (see the [example job](../api-reference.md#get-canaryhealthmetrics))
 - [ ] Alerts on `canary_health_check_<name>` (`0` = fail, `2` = warn), `canary_shop_queue_depth`, `canary_shop_queue_failed` and `canary_shop_queue_up == 0` (queue counts could not be read)
 - [ ] Alert on `canary_health_check_mail_delivery == 2` (the shop cannot send mail; `/health/ready` stays `200`), not sent by mail through the shop's own mail server
+- [ ] Optional: an hourly [test mail](../configuration.md#test-mail), so that a mail problem shows up while the shop sends no mail itself
 - [ ] Alert on `canary_health_check_scheduled_tasks == 2` (scheduled tasks are overdue or failed; `/health/ready` stays `200`)
 
 Probe setup with examples: [CI/CD Integration](ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
@@ -114,4 +116,4 @@ Pipeline examples: [CI/CD Integration](ci-cd.md).
 - [ ] Token rotation planned: add the new token next to the old one, switch clients, then remove the old one. See [Token rotation](../authentication.md#token-rotation)
 - [ ] Audit log rotation configured: by default `var/log/canary_audit.log` is one file with no rotation. See [Configuration](../configuration.md#filesystem-requirements)
 - [ ] The audit log is not reachable through the web server
-- [ ] Free disk space for `var/canary/rate-limit/` monitored: if the directory cannot be written, `/health/*` keeps working, but the cache, diagnostics and deploy endpoints answer `503`. Canary deletes idle rate-limit files itself
+- [ ] Free disk space for `var/canary/rate-limit/` monitored: if the directory cannot be written, `/health/*` keeps working, but the cache, diagnostics, deploy and mail endpoints answer `503`. Canary deletes idle rate-limit files itself

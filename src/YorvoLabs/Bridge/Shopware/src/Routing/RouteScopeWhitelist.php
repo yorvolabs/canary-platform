@@ -19,6 +19,7 @@ use YorvoLabs\Canary\Bridge\Shopware\Controller\Diagnostics\QueueController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\LivenessController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\MetricsController;
 use YorvoLabs\Canary\Bridge\Shopware\Controller\Health\ReadinessController;
+use YorvoLabs\Canary\Bridge\Shopware\Controller\Mail\TestMailController;
 
 /**
  * Bypasses Shopware's route-scope validation for Canary controllers.
@@ -45,6 +46,7 @@ final class RouteScopeWhitelist implements RouteScopeWhitelistInterface
         LogController::class,
         QueueController::class,
         PluginsController::class,
+        TestMailController::class,
     ];
 
     public function applies(string $controllerClass): bool

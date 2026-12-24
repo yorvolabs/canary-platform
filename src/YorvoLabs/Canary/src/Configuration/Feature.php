@@ -17,4 +17,5 @@ enum Feature: string
     case CACHE = 'cache';
     case DIAGNOSTICS = 'diagnostics';
     case DEPLOY = 'deploy';
+    case MAIL = 'mail';
 }

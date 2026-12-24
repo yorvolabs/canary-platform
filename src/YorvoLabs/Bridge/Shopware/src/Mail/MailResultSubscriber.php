@@ -52,6 +52,12 @@ final class MailResultSubscriber implements EventSubscriberInterface
         }
     }
 
+    /** Whether the last mail sent in this process went to null:// and was thrown away. */
+    public function lastMailWasDiscarded(): bool
+    {
+        return $this->discarded;
+    }
+
     public function onSent(SentMessageEvent $event): void
     {
         if ($this->discarded) {

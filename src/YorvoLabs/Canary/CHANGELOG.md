@@ -4,6 +4,18 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Token scope `MAIL` (`CANARY_TOKEN_MAIL`) and feature group `mail` for paths under `{prefix}/mail/`.
+- `Options::getMailTestRecipient()` for `CANARY_MAIL_TEST_RECIPIENT`.
+- `ResponseFactory::result()`: the JSON envelope with a status other than `200`.
+
+### Changed
+
+- `SensitiveValueMasker` also redacts values whose key contains `recipient`.
+
 ## [1.6.0] — 2026-12-24
 
 ### Summary

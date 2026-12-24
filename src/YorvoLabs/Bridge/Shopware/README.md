@@ -34,7 +34,7 @@ bin/console cache:clear
 
 ## Quick start
 
-**1. Generate a token** for each scope you need (`monitoring`, `cache`, `deploy`, `diagnostics`, or `admin` for all):
+**1. Generate a token** for each scope you need (`monitoring`, `cache`, `deploy`, `diagnostics`, `mail`, or `admin` for all):
 
 ```bash
 bin/console canary:token:generate monitoring
@@ -85,6 +85,7 @@ All paths start with the route prefix, `canary` by default (`CANARY_ROUTE_PREFIX
 | GET | `/canary/diag/logs` | DIAGNOSTICS | Tail of the newest log file |
 | GET | `/canary/diag/queue` | DIAGNOSTICS | Queue depth, failed messages, workers |
 | GET | `/canary/diag/plugins` | DIAGNOSTICS | Plugin list with available updates |
+| POST | `/canary/mail/test` | MAIL | Send one test mail to the configured address |
 
 Console commands: `canary:token:generate <scope>` and `canary:health:ready [--json]`.
 
