@@ -320,6 +320,7 @@ final class RequestGuardSubscriber implements EventSubscriberInterface
             str_starts_with($path, $p . '/cache/')   => ['feature' => Feature::CACHE,         'scope' => TokenScope::CACHE,         'rateGroup' => RateLimitGroup::MUTATION],
             str_starts_with($path, $p . '/diag/')    => ['feature' => Feature::DIAGNOSTICS,   'scope' => TokenScope::DIAGNOSTICS,   'rateGroup' => RateLimitGroup::MUTATION],
             str_starts_with($path, $p . '/deploy/')  => ['feature' => Feature::DEPLOY,         'scope' => TokenScope::DEPLOY,        'rateGroup' => RateLimitGroup::MUTATION],
+            str_starts_with($path, $p . '/mail/')    => ['feature' => Feature::MAIL,           'scope' => TokenScope::MAIL,          'rateGroup' => RateLimitGroup::MUTATION],
             default                                   => null,
         };
     }

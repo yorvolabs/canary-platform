@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
 use YorvoLabs\Canary\Bridge\Shopware\Diagnostics\MailerTransportCheck;
+use YorvoLabs\Canary\Bridge\Shopware\Mail\MailSettings;
 use YorvoLabs\Canary\Bridge\Shopware\Tests\Unit\Maintenance\InMemorySystemConfigTrait;
 use YorvoLabs\Canary\Diagnostics\DiagnosticsResult;
 
@@ -30,7 +31,7 @@ final class MailerTransportCheckTest extends TestCase
             $config['core.mailerSettings.' . $key] = $value;
         }
 
-        return (new MailerTransportCheck($dsn, $this->inMemorySystemConfig($config), new ParameterBag($parameters)))->execute();
+        return (new MailerTransportCheck($dsn, new MailSettings($this->inMemorySystemConfig($config), new ParameterBag($parameters))))->execute();
     }
 
     #[Test]
@@ -157,7 +158,7 @@ final class MailerTransportCheckTest extends TestCase
         $config = $this->createStub(SystemConfigService::class);
         $config->method('get')->willThrowException(new \RuntimeException('db-secret'));
 
-        $result = (new MailerTransportCheck(self::DSN, $config, new ParameterBag()))->execute();
+        $result = (new MailerTransportCheck(self::DSN, new MailSettings($config, new ParameterBag())))->execute();
 
         self::assertFalse($result->pass);
         self::assertStringNotContainsString('db-secret', (string) $result->message);

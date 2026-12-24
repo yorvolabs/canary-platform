@@ -44,6 +44,7 @@ final class Options
         private readonly bool $publicLiveness,
         private readonly int $mailFailureThreshold,
         private readonly int $scheduledTaskOverdueMinutes,
+        private readonly string $mailTestRecipient,
     ) {}
 
     /**
@@ -93,6 +94,7 @@ final class Options
             publicLiveness: filter_var($config['CANARY_PUBLIC_LIVENESS'] ?? false, FILTER_VALIDATE_BOOLEAN),
             mailFailureThreshold: self::positiveInt($config, 'CANARY_MAIL_FAILURE_THRESHOLD', 2),
             scheduledTaskOverdueMinutes: self::positiveInt($config, 'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES', 120),
+            mailTestRecipient: is_string($config['CANARY_MAIL_TEST_RECIPIENT'] ?? null) ? trim($config['CANARY_MAIL_TEST_RECIPIENT']) : '',
         );
     }
 
@@ -135,6 +137,7 @@ final class Options
             'CANARY_PUBLIC_LIVENESS',
             'CANARY_MAIL_FAILURE_THRESHOLD',
             'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES',
+            'CANARY_MAIL_TEST_RECIPIENT',
             ...array_map(fn(TokenScope $s) => $s->envVar(), TokenScope::cases()),
         ];
 
@@ -247,6 +250,16 @@ final class Options
     public function getScheduledTaskOverdueMinutes(): int
     {
         return $this->scheduledTaskOverdueMinutes;
+    }
+
+    /**
+     * CANARY_MAIL_TEST_RECIPIENT: the only address test mails go to; empty
+     * means that none are sent. Not validated here: a typo must not take down
+     * every endpoint, so the bridge's test mail endpoint reports it.
+     */
+    public function getMailTestRecipient(): string
+    {
+        return $this->mailTestRecipient;
     }
 
     /**

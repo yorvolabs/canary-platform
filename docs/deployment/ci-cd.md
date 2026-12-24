@@ -39,7 +39,7 @@ Both deploy endpoints always answer `200` when the request is allowed; the resul
 
 - **Secrets:** store the `deploy` token as a CI secret (the examples use `CANARY_DEPLOY_TOKEN`) and the shop's base URL (`CANARY_BASE_URL`, e.g. `https://your-shop.example`).
 - **Network:** with `APP_ENV=prod`, call over HTTPS. If `CANARY_ALLOWED_CIDRS` is set, it must include the CI runner's egress IP.
-- **Rate limit:** `/deploy/*` shares the `CANARY_RATE_LIMIT_MUTATION` limit (default 10 requests per minute per IP) with `/cache/*` and `/diag/*`. A pipeline makes two to four calls, but retries in a loop can use up the limit.
+- **Rate limit:** `/deploy/*` shares the `CANARY_RATE_LIMIT_MUTATION` limit (default 10 requests per minute per IP) with `/cache/*`, `/diag/*` and `/mail/*`. A pipeline makes two to four calls, but retries in a loop can use up the limit.
 - **Tools:** the examples use `curl` and `jq`; the job image needs both.
 
 ## GitHub Actions

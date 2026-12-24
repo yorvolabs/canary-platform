@@ -39,6 +39,7 @@ final class ScopeEnforcementTest extends TestCase
     private const CACHE_TOKEN       = 'cache-token-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const DIAGNOSTICS_TOKEN = 'diagnostics-token-ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc';
     private const DEPLOY_TOKEN      = 'deploy-token-ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd';
+    private const MAIL_TOKEN        = 'mail-token-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
     private const ADMIN_TOKEN       = 'admin-token-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
     private function buildKernel(): HttpKernel
@@ -50,6 +51,7 @@ final class ScopeEnforcementTest extends TestCase
             TokenScope::CACHE->value       => ScopedToken::fromEnv(TokenScope::CACHE, self::CACHE_TOKEN),
             TokenScope::DIAGNOSTICS->value => ScopedToken::fromEnv(TokenScope::DIAGNOSTICS, self::DIAGNOSTICS_TOKEN),
             TokenScope::DEPLOY->value      => ScopedToken::fromEnv(TokenScope::DEPLOY, self::DEPLOY_TOKEN),
+            TokenScope::MAIL->value        => ScopedToken::fromEnv(TokenScope::MAIL, self::MAIL_TOKEN),
             TokenScope::ADMIN->value       => ScopedToken::fromEnv(TokenScope::ADMIN, self::ADMIN_TOKEN),
         ];
 
@@ -102,6 +104,7 @@ final class ScopeEnforcementTest extends TestCase
             'cache with cache token'            => ['/canary/cache/opcache',    self::CACHE_TOKEN],
             'diagnostics with diag token'       => ['/canary/diag/env',         self::DIAGNOSTICS_TOKEN],
             'deploy with deploy token'          => ['/canary/deploy/pre',       self::DEPLOY_TOKEN],
+            'mail with mail token'              => ['/canary/mail/test',        self::MAIL_TOKEN],
         ];
     }
 
@@ -124,6 +127,7 @@ final class ScopeEnforcementTest extends TestCase
             ['/canary/cache/opcache'],
             ['/canary/diag/env'],
             ['/canary/deploy/pre'],
+            ['/canary/mail/test'],
         ];
     }
 
@@ -146,6 +150,10 @@ final class ScopeEnforcementTest extends TestCase
             'monitoring token on cache path'   => ['/canary/cache/opcache', self::MONITORING_TOKEN],
             'deploy token on diag path'        => ['/canary/diag/env',      self::DEPLOY_TOKEN],
             'diag token on deploy path'        => ['/canary/deploy/pre',    self::DIAGNOSTICS_TOKEN],
+            'diag token on mail path'          => ['/canary/mail/test',     self::DIAGNOSTICS_TOKEN],
+            'monitoring token on mail path'    => ['/canary/mail/test',     self::MONITORING_TOKEN],
+            'mail token on diag path'          => ['/canary/diag/logs',     self::MAIL_TOKEN],
+            'mail token on health path'        => ['/canary/health/ready',  self::MAIL_TOKEN],
         ];
     }
 

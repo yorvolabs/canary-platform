@@ -18,6 +18,7 @@ After changing an environment variable, run `bin/console cache:clear`. For `CANA
 | `CANARY_TOKEN_CACHE` | `tokenCache` | _(not set)_ | [Tokens](#tokens) |
 | `CANARY_TOKEN_DIAGNOSTICS` | `tokenDiagnostics` | _(not set)_ | [Tokens](#tokens) |
 | `CANARY_TOKEN_DEPLOY` | `tokenDeploy` | _(not set)_ | [Tokens](#tokens) |
+| `CANARY_TOKEN_MAIL` | `tokenMail` | _(not set)_ | [Tokens](#tokens) |
 | `CANARY_TOKEN_ADMIN` | `tokenAdmin` | _(not set)_ | [Tokens](#tokens) |
 | `CANARY_ALLOWED_CIDRS` | `allowedCidrs` | _(empty: all IPs allowed)_ | [Access control](#access-control) |
 | `APP_ENV` | — | `prod` if unset | [HTTPS](#https) |
@@ -26,6 +27,7 @@ After changing an environment variable, run `bin/console cache:clear`. For `CANA
 | `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | [Deploy thresholds](#deploy-thresholds) |
 | `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | [Deploy thresholds](#deploy-thresholds) |
 | `CANARY_MAIL_FAILURE_THRESHOLD` | `mailFailureThreshold` | `2` | [Mail delivery](#mail-delivery) |
+| `CANARY_MAIL_TEST_RECIPIENT` | `mailTestRecipient` | _(not set: no test mails)_ | [Test mail](#test-mail) |
 | `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` | `scheduledTaskOverdueMinutes` | `120` | [Scheduled tasks](#scheduled-tasks) |
 | `CANARY_ROUTE_PREFIX` | — | `canary` | [Routing](#routing) |
 | `CANARY_FEATURES` | — | _(empty: all groups enabled)_ | [Feature flags](#feature-flags) |
@@ -44,6 +46,7 @@ A dash means the setting has no admin field (environment only) or no environment
 | `CANARY_TOKEN_CACHE` | `tokenCache` | `/cache/*` |
 | `CANARY_TOKEN_DIAGNOSTICS` | `tokenDiagnostics` | `/diag/*` |
 | `CANARY_TOKEN_DEPLOY` | `tokenDeploy` | `/deploy/*` |
+| `CANARY_TOKEN_MAIL` | `tokenMail` | `/mail/*` |
 | `CANARY_TOKEN_ADMIN` | `tokenAdmin` | Every endpoint (supertoken) |
 
 - Configure only the scopes you use. An endpoint whose scope has no token (and no `ADMIN` token is set) answers `503 Service Unavailable`.
@@ -110,7 +113,7 @@ The limit is checked after the IP allowlist and before the token, so every reque
 
 The Shopware plugin stores the counters as JSON files in `var/canary/rate-limit/` (created if missing; the PHP process needs write access):
 
-- There is one file per endpoint group and client IP. The groups are health, mutation (cache, diagnostics and deploy) and public liveness.
+- There is one file per endpoint group and client IP. The groups are health, mutation (cache, diagnostics, deploy and mail) and public liveness.
 - Files without a request in the last two minutes are deleted automatically, so a client that calls once a minute keeps its file.
 - Each group has its own cap of 10,000 files (`FileBasedRateLimiter::DEFAULT_MAX_BUCKETS`, the second constructor argument). When a group is at its cap, requests from new IPs share one bucket for that group, limited like any other bucket; callers that already have a bucket keep it. When that shared bucket is used up, a request with a valid token for the endpoint is counted in a bucket of its own, keyed by the token (key group `token`), instead of being refused. Token checks in that state are limited per group (key group `authtry`) to the group's rate limit times the number of tokens that open it; requests without a token do not count. Once that limit is reached, requests get `429` without a token check until the window moves on. One group reaching its cap does not affect the others. The [admin](admin-ui.md#tools) rate-limit stats (`overflow_in_use`) show which groups are sharing that bucket.
 - If the storage cannot be used (the directory or a file cannot be opened, read, written, or locked within two seconds), `/health/*` is still served and the other groups answer `503 Service Unavailable`.
@@ -143,7 +146,7 @@ Use whole numbers. The values are not validated: a value that is not a number co
 
 The value must be a whole number of at least 1; an empty value means the default. Any other value is a configuration error.
 
-Canary records the result of every mail the shop itself sends; it sends none. What counts:
+Canary records the result of every mail the shop sends, and of its own [test mails](#test-mail). What counts:
 
 - **Counted:** mails handed to the mail server or `sendmail`, from any mail agent, in the web request or in the queue worker. A mail the server refuses counts as a failure too, also when only the recipient's address is wrong. With `1`, one mistyped address is therefore enough for a warning.
 - **Counted more than once:** a queued mail that fails is retried by the worker, and each attempt counts.
@@ -154,8 +157,33 @@ The result is kept in the database table `yorvolabs_canary_mail_state`: the time
 Limits:
 
 - `pass` means that the mail server accepted the mail, not that it reached the inbox.
-- A warning stays until the next mail is sent successfully, so in a quiet shop it can outlast the problem. Likewise, a problem is only noticed when the shop sends mail.
+- A warning stays until the next mail is sent successfully, so in a quiet shop it can outlast the problem. Likewise, a problem is only noticed when the shop sends mail. A regular [test mail](#test-mail) covers both.
 - `warn` keeps `/health/ready` at `200`. Alert on the metric `canary_health_check_mail_delivery == 2` or on the check's status in the JSON, not on the HTTP status, and **do not send that alert by mail through the same server**.
+
+---
+
+## Test mail
+
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `CANARY_MAIL_TEST_RECIPIENT` | `mailTestRecipient` | _(not set)_ | The one address that `POST /mail/test` sends to |
+
+[`POST /mail/test`](api-reference.md#post-canarymailtest) sends one fixed mail and reports whether the mail server accepted it. Use it to confirm a fix right away, or call it regularly to notice a problem while the shop sends no mail itself. It needs its own token, `CANARY_TOKEN_MAIL`.
+
+- The recipient comes from this setting only and never from the request, so the endpoint cannot be used to send spam. It must be exactly one address without a name. While it is empty or invalid, the endpoint answers `409` and sends nothing.
+- At most 6 test mails per hour are sent for the whole shop, from any IP address and on any web server. This limit is fixed and applies on top of the [rate limit](#rate-limiting). It is counted in the database table `yorvolabs_canary_mail_test`, which the plugin's migration creates.
+- `/diag/env` and `/diag/config` show the recipient as `[REDACTED]`.
+
+An hourly call, for example from cron on a machine other than the shop's server. `curl -f` fails unless the mail was sent, so the job itself can raise the alert:
+
+```cron
+17 * * * * curl -fsS -m 60 -X POST -H "Authorization: Bearer $CANARY_TOKEN_MAIL" https://your-shop.example/canary/mail/test
+```
+
+Limits:
+
+- Test mails count for the `mail_delivery` check like any other mail. With an hourly call and the default threshold of 2, that check warns at the second failed call in a row; the call itself reports the first one.
+- The mail is sent in the web request. If the shop's mails are sent by a queue worker on another machine or in another container, a test mail does not show that the worker can send, and a successful one still clears a warning caused by the worker.
 
 ---
 
@@ -205,10 +233,10 @@ Run `bin/console cache:clear` after changing the prefix. The route table is buil
 |---|---|---|---|
 | `CANARY_FEATURES` | — | _(empty: all enabled)_ | Comma-separated list of the endpoint groups to enable |
 
-Group names (lower case): `health`, `cache`, `diagnostics`, `deploy`. Unknown names are ignored, so a list without any valid name disables every group.
+Group names (lower case): `health`, `cache`, `diagnostics`, `deploy`, `mail`. Unknown names are ignored, so a list without any valid name disables every group.
 
 ```dotenv
-# Only health and diagnostics; cache and deploy are disabled
+# Only health and diagnostics; cache, deploy and mail are disabled
 CANARY_FEATURES=health,diagnostics
 
 # All groups (default)

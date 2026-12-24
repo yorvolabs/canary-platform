@@ -45,6 +45,7 @@
         <env name="CANARY_TOKEN_DEPLOY"       value="test-deploy-token-ddddddddddddddddddddddddddddddddddddddddddddddd"/>
         <env name="CANARY_TOKEN_ADMIN"        value="test-admin-token-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"/>
         <env name="CANARY_TOKEN_DIAGNOSTICS"  value="test-diagnostics-token-ffffffffffffffffffffffffffffffffffffffffff"/>
+        <env name="CANARY_TOKEN_MAIL"         value="test-mail-token-9999999999999999999999999999999999999999999999999"/>
         <env name="CANARY_ALLOWED_CIDRS"    value="127.0.0.0/8"/>
         <env name="CANARY_RATE_LIMIT_HEALTH"    value="600"/>
         <env name="CANARY_RATE_LIMIT_MUTATION"  value="600"/>

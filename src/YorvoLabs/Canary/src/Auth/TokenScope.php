@@ -17,6 +17,7 @@ enum TokenScope: string
     case CACHE = 'cache';
     case DIAGNOSTICS = 'diagnostics';
     case DEPLOY = 'deploy';
+    case MAIL = 'mail';
     case ADMIN = 'admin';
 
     /**
@@ -36,6 +37,7 @@ enum TokenScope: string
             self::CACHE => 'Cache management',
             self::DIAGNOSTICS => 'Diagnostics (env, logs, queue)',
             self::DEPLOY => 'Deployment lifecycle',
+            self::MAIL => 'Mail test (sends one fixed mail)',
             self::ADMIN => 'Admin (all scopes)',
         };
     }

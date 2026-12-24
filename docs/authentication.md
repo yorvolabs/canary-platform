@@ -14,6 +14,7 @@ All settings mentioned here are listed in [Configuration](configuration.md).
 | `CACHE` | `CANARY_TOKEN_CACHE` | `/cache/*` | Yes |
 | `DIAGNOSTICS` | `CANARY_TOKEN_DIAGNOSTICS` | `/diag/*` | No |
 | `DEPLOY` | `CANARY_TOKEN_DEPLOY` | `/deploy/*` | Yes |
+| `MAIL` | `CANARY_TOKEN_MAIL` | `/mail/*` | Sends one mail to the configured address |
 | `ADMIN` | `CANARY_TOKEN_ADMIN` | All of the above | Yes |
 
 Scopes are not hierarchical: a `CACHE` token cannot call `/diag/*`, and the other way round. Only `ADMIN` crosses scope boundaries. One endpoint requires `ADMIN` itself: `POST /cache/adapters` answers `403` to a `CACHE` token (see [API Reference](api-reference.md#cache-endpoints)).
@@ -127,7 +128,7 @@ Rate limits apply per client IP (IPv6: per /64 network) and endpoint group, over
 | Group | Endpoints | Setting | Default |
 |---|---|---|---|
 | health | `/health/*` | `CANARY_RATE_LIMIT_HEALTH` | 60 per minute |
-| mutation | `/cache/*`, `/diag/*`, `/deploy/*` | `CANARY_RATE_LIMIT_MUTATION` | 10 per minute |
+| mutation | `/cache/*`, `/diag/*`, `/deploy/*`, `/mail/*` | `CANARY_RATE_LIMIT_MUTATION` | 10 per minute |
 
 Public liveness is not rate limited. A refused request gets `429` with `Retry-After: <seconds>`. Storage, cleanup and the per-group bucket cap of the default rate limiter are described in [Configuration: Rate limiting](configuration.md#rate-limiting).
 

@@ -30,6 +30,7 @@ Each endpoint group has its own token scope. Generate a token for each scope you
 | `cache` | `/cache/*` | Deploy pipeline, operators |
 | `deploy` | `/deploy/*` | Deploy pipeline |
 | `diagnostics` | `/diag/*` | Operators, support |
+| `mail` | `/mail/*` (sends one [test mail](configuration.md#test-mail)) | Scheduler, operators |
 | `admin` | All of the above | Optional supertoken; use sparingly |
 
 ```bash
@@ -51,6 +52,7 @@ CANARY_TOKEN_MONITORING=<64-char hex>
 CANARY_TOKEN_CACHE=<64-char hex>
 CANARY_TOKEN_DEPLOY=<64-char hex>
 CANARY_TOKEN_DIAGNOSTICS=<64-char hex>
+CANARY_TOKEN_MAIL=<64-char hex>
 CANARY_TOKEN_ADMIN=<64-char hex>   # optional supertoken
 ```
 

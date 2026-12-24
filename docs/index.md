@@ -59,6 +59,7 @@ Endpoints of the Shopware bridge. All paths start with the route prefix, `canary
 | GET | `/canary/diag/logs` | DIAGNOSTICS | Tail of the newest log file, emails and IPs masked |
 | GET | `/canary/diag/queue` | DIAGNOSTICS | Queue depth, failed messages, worker detection |
 | GET | `/canary/diag/plugins` | DIAGNOSTICS | Plugin list with versions and available updates |
+| POST | `/canary/mail/test` | MAIL | Send one test mail to the configured address |
 
 Console commands:
 

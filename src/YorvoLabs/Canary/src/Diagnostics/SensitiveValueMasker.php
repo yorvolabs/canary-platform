@@ -15,6 +15,7 @@ final class SensitiveValueMasker
     private const DEFAULT_PATTERNS = [
         'token', 'password', 'pass', 'secret', 'key', 'dsn',
         'auth', 'credential', 'private', 'jwt',
+        'recipient', // personal data: CANARY_MAIL_TEST_RECIPIENT
     ];
 
     private const REDACTED = '[REDACTED]';

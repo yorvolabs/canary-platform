@@ -43,6 +43,20 @@ final class ResponseFactory
         return $this->json($envelope->toArray(), 200, $requestId);
     }
 
+    /**
+     * Data with a status other than 200, for an action that ran but did not
+     * succeed. "ok" is false from status 400.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function result(array $data, int $status, string|null $requestId = null): JsonResponse
+    {
+        $requestId ??= $this->generateRequestId();
+        $envelope = new ResponseEnvelope($data, $requestId, $this->elapsed(), $status < 400);
+
+        return $this->json($envelope->toArray(), $status, $requestId);
+    }
+
     public function noContent(string|null $requestId = null): Response
     {
         $response = new Response('', 204);

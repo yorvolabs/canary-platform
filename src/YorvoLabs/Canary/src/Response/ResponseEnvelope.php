@@ -26,13 +26,14 @@ final class ResponseEnvelope
         public readonly array $data,
         public readonly string $requestId,
         public readonly int $durationMs,
+        public readonly bool $ok = true,
     ) {}
 
     /** @return array<string, mixed> */
     public function toArray(): array
     {
         return [
-            'ok' => true,
+            'ok' => $this->ok,
             'data' => $this->data,
             'meta' => [
                 'request_id' => $this->requestId,

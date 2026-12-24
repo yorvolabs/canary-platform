@@ -235,6 +235,14 @@ final class OptionsTest extends TestCase
         Options::fromArray(['CANARY_SCHEDULED_TASK_OVERDUE_MINUTES' => '0']);
     }
 
+    #[Test]
+    public function it_reads_the_mail_test_recipient_without_validating_it(): void
+    {
+        self::assertSame('', Options::fromArray([])->getMailTestRecipient());
+        self::assertSame('ops@example.com', Options::fromArray(['CANARY_MAIL_TEST_RECIPIENT' => ' ops@example.com '])->getMailTestRecipient());
+        self::assertSame('typo', Options::fromArray(['CANARY_MAIL_TEST_RECIPIENT' => 'typo'])->getMailTestRecipient());
+    }
+
     // ------------------------------------------------------------------
     // Feature flags
     // ------------------------------------------------------------------
@@ -260,6 +268,7 @@ final class OptionsTest extends TestCase
         self::assertTrue($config->isFeatureEnabled(Feature::CACHE));
         self::assertFalse($config->isFeatureEnabled(Feature::DIAGNOSTICS));
         self::assertFalse($config->isFeatureEnabled(Feature::DEPLOY));
+        self::assertFalse($config->isFeatureEnabled(Feature::MAIL));
     }
 
     #[Test]

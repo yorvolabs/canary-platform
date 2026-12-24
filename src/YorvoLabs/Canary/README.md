@@ -14,7 +14,7 @@ This is the framework-independent core of YorvoLabs Canary. It contains the buil
 ## What it provides
 
 - **Request guard** (`RequestGuardSubscriber`): a `kernel.request` subscriber that protects every path under the route prefix (default `/canary`). In order: HTTPS in production, IP allowlist (IPv4 and IPv6 CIDRs), rate limit, scoped bearer token. Requests are recorded through an audit logger.
-- **Token scopes**: `MONITORING`, `CACHE`, `DIAGNOSTICS`, `DEPLOY`, each for one endpoint group, plus an `ADMIN` supertoken. Tokens are at least 64 characters, compared in constant time, and a scope can have several tokens for rotation without downtime.
+- **Token scopes**: `MONITORING`, `CACHE`, `DIAGNOSTICS`, `DEPLOY`, `MAIL`, each for one endpoint group, plus an `ADMIN` supertoken. Tokens are at least 64 characters, compared in constant time, and a scope can have several tokens for rotation without downtime.
 - **Rate limiting**: sliding window per client IP (IPv6 per /64) and endpoint group. `FileBasedRateLimiter` keeps its state in files, with a cap of 10,000 bucket files per endpoint group; buckets are kept two minutes after their last request. Swap in your own `RateLimiterInterface` (for example Redis).
 - **Runners**: `HealthCheckRunner`, `DeployHookRunner` and `DiagnosticsRunner` run your health checks, deploy hooks and diagnostic checks (typically collected from tagged services).
 - **Responses**: `ResponseFactory` builds the JSON envelope (`ok`, `data`/`error`, `meta.request_id`, `meta.duration_ms`) and the error responses; `PrometheusFormatter` renders metrics in the Prometheus text format.
@@ -38,7 +38,7 @@ composer require yorvolabs/canary
 
 1. **Wire the services** in your DI container: `Options` (from `Options::fromEnv()` or `Options::fromProvider()`), `TokenAuthenticator`, `IpAllowlistChecker`, a `RateLimiterInterface` (such as `FileBasedRateLimiter` with a writable directory), `ResponseFactory`, an `AuditLoggerInterface` implementation, and `RequestGuardSubscriber` tagged as `kernel.event_subscriber`. [Extending: New Bridge](https://github.com/yorvolabs/canary-platform/blob/main/docs/extending/new-bridge.md) shows the wiring step by step.
 
-2. **Add controllers** under the prefix. The guard knows four endpoint groups, `/canary/health/`, `/canary/cache/`, `/canary/diag/` and `/canary/deploy/`; any other path under the prefix gets `404`. A minimal liveness controller returns `$responseFactory->ok(['status' => 'alive'], $requestId)`, where `$requestId` is the request attribute `_canary_request_id` set by the guard.
+2. **Add controllers** under the prefix. The guard knows five endpoint groups, `/canary/health/`, `/canary/cache/`, `/canary/diag/`, `/canary/deploy/` and `/canary/mail/`; any other path under the prefix gets `404`. A minimal liveness controller returns `$responseFactory->ok(['status' => 'alive'], $requestId)`, where `$requestId` is the request attribute `_canary_request_id` set by the guard.
 
 3. **Create a token** (64 hex characters) and set it in the environment:
 
