@@ -13,6 +13,7 @@ use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\XmlFileLoader;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use YorvoLabs\Canary\Bridge\Shopware\DependencyInjection\RegisterApiPrefixPass;
+use YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore;
 use YorvoLabs\Canary\Configuration\RoutePrefix;
 
 class YorvoLabsCanary extends Plugin
@@ -68,6 +69,7 @@ class YorvoLabsCanary extends Plugin
         $connection->executeStatement(
             "DELETE FROM system_config WHERE configuration_key LIKE 'YorvoLabsCanary.%'",
         );
+        $connection->executeStatement('DROP TABLE IF EXISTS ' . MailStateStore::TABLE);
     }
 
     public function configureRoutes(RoutingConfigurator $routes, string $environment): void

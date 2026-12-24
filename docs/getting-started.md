@@ -97,7 +97,7 @@ The response header `X-Canary-RequestId` matches `meta.request_id` and helps to 
 ## 5. Check the rest of the installation
 
 ```bash
-# Readiness: runs every health check (database, cache, filesystem, Elasticsearch, message queue).
+# Readiness: runs every health check (database, cache, filesystem, Elasticsearch, message queue, mail delivery).
 # 200 when all pass or warn, 503 when one fails.
 curl -H "Authorization: Bearer $CANARY_TOKEN_MONITORING" https://your-shop.com/canary/health/ready
 

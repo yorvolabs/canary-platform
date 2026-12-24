@@ -42,6 +42,7 @@ final class Options
         private readonly array $rateLimits,
         private readonly array $deployThresholds,
         private readonly bool $publicLiveness,
+        private readonly int $mailFailureThreshold,
     ) {}
 
     /**
@@ -50,7 +51,8 @@ final class Options
      *
      * @param array<string, mixed> $config
      * @throws RuntimeException if a token value is present but too short, or a
-     *                          rate limit is not a whole number of at least 1
+     *                          rate limit or the mail failure threshold is not a
+     *                          whole number of at least 1
      */
     public static function fromArray(array $config): self
     {
@@ -79,14 +81,15 @@ final class Options
             allowedCidrs: self::splitCsvConfig($config, 'CANARY_ALLOWED_CIDRS'),
             enabledFeatures: self::splitCsvConfig($config, 'CANARY_FEATURES'),
             rateLimits: [
-                RateLimitGroup::HEALTH->value   => self::rateLimit($config, 'CANARY_RATE_LIMIT_HEALTH', 60),
-                RateLimitGroup::MUTATION->value => self::rateLimit($config, 'CANARY_RATE_LIMIT_MUTATION', 10),
+                RateLimitGroup::HEALTH->value   => self::positiveInt($config, 'CANARY_RATE_LIMIT_HEALTH', 60),
+                RateLimitGroup::MUTATION->value => self::positiveInt($config, 'CANARY_RATE_LIMIT_MUTATION', 10),
             ],
             deployThresholds: [
                 DeployThreshold::QUEUE->value  => (int) ($config['CANARY_DEPLOY_QUEUE_THRESHOLD'] ?? 100),
                 DeployThreshold::FAILED->value => (int) ($config['CANARY_DEPLOY_FAILED_THRESHOLD'] ?? 0),
             ],
             publicLiveness: filter_var($config['CANARY_PUBLIC_LIVENESS'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            mailFailureThreshold: self::positiveInt($config, 'CANARY_MAIL_FAILURE_THRESHOLD', 2),
         );
     }
 
@@ -127,6 +130,7 @@ final class Options
             'CANARY_DEPLOY_QUEUE_THRESHOLD',
             'CANARY_DEPLOY_FAILED_THRESHOLD',
             'CANARY_PUBLIC_LIVENESS',
+            'CANARY_MAIL_FAILURE_THRESHOLD',
             ...array_map(fn(TokenScope $s) => $s->envVar(), TokenScope::cases()),
         ];
 
@@ -224,22 +228,31 @@ final class Options
     }
 
     /**
-     * A rate limit in requests per minute. Unset or empty means $default.
+     * CANARY_MAIL_FAILURE_THRESHOLD: failed mails in a row from which the
+     * bridge's mail delivery health check warns. At least 1.
+     */
+    public function getMailFailureThreshold(): int
+    {
+        return $this->mailFailureThreshold;
+    }
+
+    /**
+     * A setting of at least 1, such as a rate limit. Unset or empty means $default.
      * Fails loudly, like a short token: a typo such as "abc" or a 0 would
-     * otherwise deny every request without any indication why.
+     * otherwise, for a rate limit, deny every request without any indication why.
      *
      * @param array<string, mixed> $config
      * @throws RuntimeException
      */
-    private static function rateLimit(array $config, string $key, int $default): int
+    private static function positiveInt(array $config, string $key, int $default): int
     {
         $raw = $config[$key] ?? null;
         if ($raw === null || $raw === '') {
             return $default;
         }
 
-        $limit = filter_var($raw, FILTER_VALIDATE_INT);
-        if ($limit === false || $limit < 1) {
+        $value = filter_var($raw, FILTER_VALIDATE_INT);
+        if ($value === false || $value < 1) {
             throw new RuntimeException(sprintf(
                 '%s must be a whole number of at least 1, got "%s".',
                 $key,
@@ -247,7 +260,7 @@ final class Options
             ));
         }
 
-        return $limit;
+        return $value;
     }
 
     /**

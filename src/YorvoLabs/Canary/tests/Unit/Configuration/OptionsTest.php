@@ -194,6 +194,27 @@ final class OptionsTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // Mail failure threshold
+    // ------------------------------------------------------------------
+
+    #[Test]
+    public function it_reads_the_mail_failure_threshold(): void
+    {
+        self::assertSame(2, Options::fromArray([])->getMailFailureThreshold());
+        self::assertSame(2, Options::fromArray(['CANARY_MAIL_FAILURE_THRESHOLD' => ''])->getMailFailureThreshold());
+        self::assertSame(5, Options::fromArray(['CANARY_MAIL_FAILURE_THRESHOLD' => '5'])->getMailFailureThreshold());
+    }
+
+    #[Test]
+    public function it_rejects_a_mail_failure_threshold_below_one(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('CANARY_MAIL_FAILURE_THRESHOLD');
+
+        Options::fromArray(['CANARY_MAIL_FAILURE_THRESHOLD' => '0']);
+    }
+
+    // ------------------------------------------------------------------
     // Feature flags
     // ------------------------------------------------------------------
 
