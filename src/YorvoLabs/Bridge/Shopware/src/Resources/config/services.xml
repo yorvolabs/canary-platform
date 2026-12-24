@@ -126,6 +126,12 @@
             <tag name="canary.health_check"/>
         </service>
 
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Health\ScheduledTasksCheck">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
+            <tag name="canary.health_check"/>
+        </service>
+
         <!-- Deploy hook runner — collects hooks tagged canary.deploy_hook. -->
         <service id="YorvoLabs\Canary\Deploy\DeployHookRunner">
             <argument type="tagged_iterator" tag="canary.deploy_hook"/>
@@ -152,7 +158,6 @@
             <argument type="service" id="YorvoLabs\Canary\Response\PrometheusFormatter"/>
             <argument type="service" id="Doctrine\DBAL\Connection"/>
             <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Queue\MessengerQueueStats"/>
-            <argument type="service" id="order.repository"/>
             <argument type="service" id="customer.repository"/>
             <argument type="service" id="product.repository"/>
             <tag name="controller.service_arguments"/>
@@ -255,6 +260,8 @@
 
         <service id="YorvoLabs\Canary\Bridge\Shopware\Diagnostics\MailerTransportCheck">
             <argument>%env(default:canary.env_default:MAILER_DSN)%</argument>
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <argument type="service" id="parameter_bag"/>
             <tag name="canary.diagnostic"/>
         </service>
 

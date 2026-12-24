@@ -33,7 +33,7 @@ Data is loaded when you open a tab. The **Refresh** button at the top reloads th
 
 | Figure | Meaning |
 |---|---|
-| Revenue | Sum of the orders' total amount (`amountTotal`) in the window, displayed as EUR |
+| Revenue | Sum of the order totals in the window, in the shop's default currency |
 | Orders | Orders placed in the window |
 | Active Carts | Carts started or updated in the window |
 | New Customers | Customer registrations in the window |

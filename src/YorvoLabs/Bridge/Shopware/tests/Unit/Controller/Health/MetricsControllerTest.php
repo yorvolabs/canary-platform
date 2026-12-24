@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Customer\CustomerCollection;
-use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Symfony\Component\HttpFoundation\Request;
@@ -43,10 +42,6 @@ final class MetricsControllerTest extends TestCase
 
     private function makeController(Connection $connection, ?MessengerQueueStats $queueStats = null): MetricsController
     {
-        /** @var \PHPUnit\Framework\MockObject\MockObject&EntityRepository<OrderCollection> $orderRepo */
-        $orderRepo = $this->createMock(EntityRepository::class);
-        $orderRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
-
         /** @var \PHPUnit\Framework\MockObject\MockObject&EntityRepository<CustomerCollection> $customerRepo */
         $customerRepo = $this->createMock(EntityRepository::class);
         $customerRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
@@ -63,7 +58,6 @@ final class MetricsControllerTest extends TestCase
             $this->prometheusFormatter,
             $connection,
             $queueStats,
-            $orderRepo,
             $customerRepo,
             $productRepo,
         );
@@ -107,6 +101,22 @@ final class MetricsControllerTest extends TestCase
         // orders/customers/products fall back to 0 from repository stubs
         self::assertSame(0, $metrics['shop_orders_count']);
         self::assertSame(0, $metrics['shop_customers_count']);
+    }
+
+    #[Test]
+    public function it_reports_orders_and_revenue(): void
+    {
+        $connection = $this->createStub(Connection::class);
+        $connection->method('fetchOne')->willReturn(0);
+        $connection->method('fetchNumeric')->willReturn(['3', '150.456']);
+
+        $metrics = json_decode(
+            (string) ($this->makeController($connection))(Request::create('/canary/health/metrics', 'GET'))->getContent(),
+            true,
+        )['data']['metrics'];
+
+        self::assertSame(3, $metrics['shop_orders_count']);
+        self::assertSame(150.46, $metrics['shop_revenue_total']);
     }
 
     #[Test]

@@ -760,7 +760,9 @@ Component.register('canary-overview', {
 
         formatCurrency(value) {
             if (value === null || value === undefined) return '—';
-            return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(value);
+            // The metric is in the shop's default currency.
+            const currency = Shopware.Context.app.systemCurrencyISOCode || 'EUR';
+            return new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: 2 }).format(value);
         },
 
         opcacheUsedPercent() {

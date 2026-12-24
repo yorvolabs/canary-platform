@@ -78,15 +78,18 @@ install_shopware() {
 
     write_env
 
-    # Create shopware.yaml before system:install so the kernel compiles with
-    # use_app_secret=true from the start and never generates RSA key files.
-    mkdir -p "${SW_DIR}/config/packages"
-    cat > "${SW_DIR}/config/packages/shopware.yaml" <<YAML
+    # Shopware 6.6: create shopware.yaml before system:install so the kernel compiles
+    # with use_app_secret=true from the start and never generates RSA key files.
+    # Shopware 6.7 always uses the app secret and rejects the removed jwt_key option.
+    if grep -q "'jwt_key'" "${SW_DIR}/vendor/shopware/core/Framework/DependencyInjection/Configuration.php"; then
+        mkdir -p "${SW_DIR}/config/packages"
+        cat > "${SW_DIR}/config/packages/shopware.yaml" <<YAML
 shopware:
     api:
         jwt_key:
             use_app_secret: true
 YAML
+    fi
 
     # No monolog.yaml for canary_audit here: the plugin registers that handler itself
     # (YorvoLabsCanary::build()). Declaring it before the plugin is active makes
@@ -151,6 +154,10 @@ else
         --no-interaction 2>/dev/null || true
     bin/console plugin:refresh 2>/dev/null || true
 fi
+
+# The console commands above ran as root; php-fpm (www-data) must be able to write
+# to the cache they created (Shopware 6.7 keeps its MCP sessions there).
+chmod -R a+rwX "${SW_DIR}/var"
 
 log "Starting php-fpm + nginx..."
 exec supervisord -c /etc/supervisord.conf

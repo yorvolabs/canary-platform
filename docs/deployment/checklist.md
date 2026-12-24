@@ -51,6 +51,7 @@ CANARY_RATE_LIMIT_MUTATION=10
 CANARY_DEPLOY_QUEUE_THRESHOLD=100
 CANARY_DEPLOY_FAILED_THRESHOLD=0
 CANARY_MAIL_FAILURE_THRESHOLD=2
+CANARY_SCHEDULED_TASK_OVERDUE_MINUTES=120
 ```
 
 - [ ] `CANARY_ALLOWED_CIDRS` set, or left empty on purpose
@@ -91,6 +92,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer wrong-token" 
 - [ ] Prometheus scrape job with the monitoring token; Prometheus's default `Accept` header gets the Prometheus text format (see the [example job](../api-reference.md#get-canaryhealthmetrics))
 - [ ] Alerts on `canary_health_check_<name>` (`0` = fail, `2` = warn), `canary_shop_queue_depth`, `canary_shop_queue_failed` and `canary_shop_queue_up == 0` (queue counts could not be read)
 - [ ] Alert on `canary_health_check_mail_delivery == 2` (the shop cannot send mail; `/health/ready` stays `200`), not sent by mail through the shop's own mail server
+- [ ] Alert on `canary_health_check_scheduled_tasks == 2` (scheduled tasks are overdue or failed; `/health/ready` stays `200`)
 
 Probe setup with examples: [CI/CD Integration](ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 

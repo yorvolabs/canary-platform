@@ -6,17 +6,16 @@ namespace YorvoLabs\Canary\Bridge\Shopware\Controller\Health;
 
 use Doctrine\DBAL\Connection;
 use Shopware\Core\Checkout\Customer\CustomerCollection;
-use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Content\Product\ProductCollection;
+use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Aggregation\Metric\CountAggregation;
-use Shopware\Core\Framework\DataAbstractionLayer\Search\Aggregation\Metric\SumAggregation;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\AggregationResult\Metric\CountResult;
-use Shopware\Core\Framework\DataAbstractionLayer\Search\AggregationResult\Metric\SumResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\RangeFilter;
+use Shopware\Core\Framework\Uuid\Uuid;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -62,7 +61,6 @@ use YorvoLabs\Canary\Response\ResponseFactory;
 final class MetricsController
 {
     /**
-     * @param EntityRepository<OrderCollection>    $orderRepository
      * @param EntityRepository<CustomerCollection> $customerRepository
      * @param EntityRepository<ProductCollection>  $productRepository
      */
@@ -72,7 +70,6 @@ final class MetricsController
         private readonly PrometheusFormatter $prometheusFormatter,
         private readonly Connection $connection,
         private readonly MessengerQueueStats $queueStats,
-        private readonly EntityRepository $orderRepository,
         private readonly EntityRepository $customerRepository,
         private readonly EntityRepository $productRepository,
     ) {}
@@ -240,7 +237,7 @@ final class MetricsController
 
         $metrics['shop_revenue_total'] = [
             'value' => $orderRevenue,
-            'help'  => "Total order revenue (amountTotal sum) in the last {$hours} hour(s)",
+            'help'  => "Total order revenue in the shop's default currency in the last {$hours} hour(s)",
             'type'  => 'gauge',
         ];
 
@@ -250,10 +247,10 @@ final class MetricsController
 
         $metrics['shop_newsletter_subscribers'] = [
             'value' => $this->fetchCount(
-                "SELECT COUNT(*) FROM newsletter_recipient WHERE status = 'direct' AND created_at >= ?",
+                "SELECT COUNT(*) FROM newsletter_recipient WHERE status IN ('direct', 'optIn') AND COALESCE(confirmed_at, created_at) >= ?",
                 [$newsletterSince],
             ),
-            'help' => "New newsletter sign-ups (confirmed opt-in) in the last {$hours} hour(s)",
+            'help' => "Newsletter sign-ups, with double opt-in once confirmed, in the last {$hours} hour(s)",
             'type' => 'gauge',
         ];
 
@@ -264,25 +261,26 @@ final class MetricsController
         ];
     }
 
-    /** @return array{int, float} [count, revenueSum] */
+    /**
+     * Revenue is in the shop's default currency: currency_factor is the order
+     * currency's rate against it at the time of the order.
+     *
+     * @return array{int, float} [count, revenueSum]
+     */
     private function fetchOrderAggregates(int $hours): array
     {
         try {
-            $since    = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
+            $since = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
                 ->sub(new \DateInterval("PT{$hours}H"))
-                ->format(\DateTimeInterface::ATOM);
-            $criteria = new Criteria();
-            $criteria->addFilter(new RangeFilter('createdAt', [RangeFilter::GTE => $since]));
-            $criteria->addAggregation(new CountAggregation('count', 'id'));
-            $criteria->addAggregation(new SumAggregation('revenue', 'amountTotal'));
+                ->format('Y-m-d H:i:s');
 
-            $result      = $this->orderRepository->aggregate($criteria, Context::createDefaultContext());
-            $countAgg    = $result->get('count');
-            $revenueAgg  = $result->get('revenue');
-            $count       = $countAgg instanceof CountResult ? (int) $countAgg->getCount() : 0;
-            $revenue     = round($revenueAgg instanceof SumResult ? (float) $revenueAgg->getSum() : 0.0, 2);
+            // DBAL: a DAL aggregation cannot divide by the factor.
+            $row = $this->connection->fetchNumeric(
+                'SELECT COUNT(*), SUM(amount_total / NULLIF(currency_factor, 0)) FROM `order` WHERE version_id = ? AND created_at >= ?',
+                [Uuid::fromHexToBytes(Defaults::LIVE_VERSION), $since],
+            );
 
-            return [$count, $revenue];
+            return $row === false ? [0, 0.0] : [(int) $row[0], round((float) $row[1], 2)];
         } catch (\Throwable) {
             return [0, 0.0];
         }

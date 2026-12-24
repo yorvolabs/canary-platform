@@ -1,0 +1,11 @@
+{
+  "main.js": {
+    "file": "assets/yorvo-labs-canary-D4l0P5fM.js",
+    "name": "yorvo-labs-canary",
+    "src": "main.js",
+    "isEntry": true,
+    "css": [
+      "assets/yorvo-labs-canary-vlJ9lhCd.css"
+    ]
+  }
+}

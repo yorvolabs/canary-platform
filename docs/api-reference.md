@@ -168,7 +168,7 @@ The body is not the standard envelope. `Content-Type` is `application/health+jso
 | Field | Meaning |
 |---|---|
 | `status` | `pass`, `warn` or `fail`: the worst status of all checks |
-| `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, `mail_delivery`, plus any [custom health checks](extending/health-checks.md) |
+| `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, `mail_delivery`, `scheduled_tasks`, plus any [custom health checks](extending/health-checks.md) |
 | `checks[].status` | `pass`, `warn` or `fail` |
 | `checks[].duration_ms` | Time the check took |
 | `checks[].detail` | Extra information; left out when empty |
@@ -192,6 +192,8 @@ The body is not the standard envelope. `Content-Type` is `application/health+jso
   "error": "Mail delivery failed 4 time(s) in a row"
 }
 ```
+
+**Scheduled tasks:** `scheduled_tasks` warns when Shopware's scheduled tasks are overdue by more than `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` or have failed, and never fails. `detail` has the counts (`overdue`, `failed`), up to five names of each (`overdue_tasks`, `failed_tasks`) and `oldest_due_at`. See [Configuration](configuration.md#scheduled-tasks).
 
 **Kubernetes probes:** an `httpGet` probe cannot send a token from a Secret, and calls the pod over plain HTTP. Use `CANARY_PUBLIC_LIVENESS=true` for the liveness probe and `bin/console canary:health:ready` as an `exec` readiness probe; it runs these checks in-process and exits with `1` on `fail`. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 
@@ -250,8 +252,8 @@ Health check results, OPcache and PHP memory metrics, and Shopware business metr
 | `shop_queue_up` | `1` if the message count of every queue transport could be read, else `0` |
 | `shop_queue_depth` | Pending messages in all transports except the failure transport. Left out when `shop_queue_up` is `0` |
 | `shop_queue_failed` | Messages in the failure transport. Left out when `shop_queue_up` is `0` |
-| `shop_revenue_total` | Sum of the order `amountTotal` in the window, rounded to 2 decimals |
-| `shop_newsletter_subscribers` | Newsletter recipients with status `direct` created in the window |
+| `shop_revenue_total` | Sum of the order totals in the window, converted to the shop's default currency with each order's own exchange rate, rounded to 2 decimals |
+| `shop_newsletter_subscribers` | Newsletter sign-ups in the window: status `direct`, or `optIn` (double opt-in), counted when confirmed |
 | `shop_products_count` | Main products (variants not counted) |
 
 The `shop_*` metrics other than the queue metrics are `0` when their query fails.
@@ -625,7 +627,7 @@ Snapshot of the Shopware system config keys in a namespace, plus the built-in co
   "validation": [
     { "name": "app_env",          "pass": true, "message": "APP_ENV is prod" },
     { "name": "queue_transport",  "pass": true, "message": "Async transport configured" },
-    { "name": "mailer_transport", "pass": true, "message": "Mailer transport configured" }
+    { "name": "mailer_transport", "pass": true, "message": "Mail agent \"smtp\" is set in the mailer settings; MAILER_DSN is not used. This does not test sending: see the mail_delivery health check", "detail": { "source": "admin", "transport": "smtp" } }
   ]
 }
 ```

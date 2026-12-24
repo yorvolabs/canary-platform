@@ -65,6 +65,7 @@ final class ReadinessTest extends TestCase
         self::assertContains('filesystem', $checkNames);
         self::assertContains('elasticsearch', $checkNames);
         self::assertContains('mail_delivery', $checkNames);
+        self::assertContains('scheduled_tasks', $checkNames);
     }
 
     public function testReadyReturns200WhenAllCheckPass(): void

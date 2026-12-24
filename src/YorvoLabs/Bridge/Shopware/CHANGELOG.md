@@ -9,11 +9,19 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **`mail_delivery` health check.** Canary records whether the mails the shop sends are accepted by the mail server, and warns after `CANARY_MAIL_FAILURE_THRESHOLD` failures in a row (default `2`, plugin setting **Failed Mails Threshold**) until the next mail is sent. It appears in `/health/ready`, in the metrics (`canary_health_check_mail_delivery`) and in the admin dashboard. It never fails, so `/health/ready` stays `200`: alert on the metric or the check's status. No recipients, subjects or mail content are stored. See "Mail delivery" in `docs/configuration.md`.
+- **`scheduled_tasks` health check.** Warns when Shopware's scheduled tasks are overdue by more than `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` (default `120`, plugin setting **Overdue Limit**) or have failed, for example because the scheduler or the queue worker is not running. It never fails. Shops that rely on the admin worker run tasks only while the administration is open, so the check warns there after quiet hours. See "Scheduled tasks" in `docs/configuration.md`.
 
 ### Changed
 
+- **`mailer_transport` configuration check** now checks the settings Shopware really uses: the mail agent from the admin's mailer settings, and `MAILER_DSN` only when no agent is set. It newly fails when delivery is disabled, when the agent or its sendmail options are not valid, and when the SMTP host is missing; it no longer fails for a missing `MAILER_DSN` when an agent is set. `detail` has the source and transport, never hosts or credentials.
 - The plugin has its first database migration (table `yorvolabs_canary_mail_state`). Run `bin/console plugin:update YorvoLabsCanary` after updating; until then `mail_delivery` warns that the table is missing. Uninstalling without keeping the plugin's data drops the table.
-- Requires the core package release with `Options::getMailFailureThreshold()`.
+- Requires the core package release with `Options::getMailFailureThreshold()` and `Options::getScheduledTaskOverdueMinutes()`.
+
+### Fixed
+
+- **The admin dashboard did not load on Shopware 6.7** unless the shop built its administration itself. The plugin now ships the dashboard files for 6.7 next to those for 6.6.
+- **`shop_revenue_total` added up different currencies.** Order totals are now converted to the shop's default currency with each order's own exchange rate. **The value changes for shops that sell in several currencies.** The admin dashboard shows it in the default currency instead of always EUR.
+- **`shop_newsletter_subscribers` left out double opt-in sign-ups.** Confirmed ones are now counted, at the time of confirmation. The value rises for shops that use double opt-in.
 
 ## [1.5.4] — 2026-12-10
 
