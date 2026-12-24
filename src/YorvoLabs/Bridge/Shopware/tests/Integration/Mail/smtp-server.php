@@ -1,0 +1,34 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * Minimal SMTP server for MailDeliveryTest. Prints its port, then serves until killed.
+ * Usage: php smtp-server.php accept|reject  (reject refuses every recipient, repeating the address)
+ */
+$reject = ($argv[1] ?? 'accept') === 'reject';
+$server = stream_socket_server('tcp://127.0.0.1:0') ?: exit(1);
+echo substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1), "\n";
+
+while (($client = stream_socket_accept($server, 60)) !== false) {
+    $reply = static fn(string $line) => fwrite($client, $line . "\r\n");
+    $data  = false;
+    $reply('220 test ESMTP');
+
+    while (($line = fgets($client)) !== false) {
+        $line = rtrim($line, "\r\n");
+        if ($data) {
+            if ($line === '.') {
+                $data = false;
+                $reply('250 Ok');
+            }
+            continue;
+        }
+
+        match (strtoupper(substr($line, 0, 4))) {
+            'RCPT'  => $reply($reject ? '550 5.1.1 ' . substr($line, 8) . ': Recipient address rejected' : '250 Ok'),
+            'DATA'  => [$data = true, $reply('354 Go ahead')],
+            default => $reply('250 Ok'),
+        };
+    }
+}

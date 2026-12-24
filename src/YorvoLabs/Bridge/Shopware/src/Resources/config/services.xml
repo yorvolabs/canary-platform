@@ -102,6 +102,30 @@
             <tag name="canary.health_check"/>
         </service>
 
+        <!-- mail_delivery: MailResultSubscriber records the result of every mail the shop sends,
+             MailDeliveryCheck reports it. The subscriber runs during checkout, so it must not
+             depend on Options (which throws on an invalid setting). -->
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+        </service>
+
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailErrorSummary">
+            <argument type="service" id="YorvoLabs\Canary\Diagnostics\SensitiveValueMasker"/>
+        </service>
+
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailResultSubscriber">
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore"/>
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailErrorSummary"/>
+            <argument type="service" id="logger"/>
+            <tag name="kernel.event_subscriber"/>
+        </service>
+
+        <service id="YorvoLabs\Canary\Bridge\Shopware\Health\MailDeliveryCheck">
+            <argument type="service" id="YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore"/>
+            <argument type="service" id="YorvoLabs\Canary\Configuration\Options"/>
+            <tag name="canary.health_check"/>
+        </service>
+
         <!-- Deploy hook runner — collects hooks tagged canary.deploy_hook. -->
         <service id="YorvoLabs\Canary\Deploy\DeployHookRunner">
             <argument type="tagged_iterator" tag="canary.deploy_hook"/>

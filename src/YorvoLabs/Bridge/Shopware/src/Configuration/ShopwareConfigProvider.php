@@ -20,16 +20,17 @@ use YorvoLabs\Canary\Contract\ConfigProviderInterface;
 final class ShopwareConfigProvider implements ConfigProviderInterface
 {
     private const CONFIG_MAP = [
-        'YorvoLabsCanary.config.tokenMonitoring'   => 'CANARY_TOKEN_MONITORING',
-        'YorvoLabsCanary.config.tokenCache'        => 'CANARY_TOKEN_CACHE',
-        'YorvoLabsCanary.config.tokenDeploy'       => 'CANARY_TOKEN_DEPLOY',
-        'YorvoLabsCanary.config.tokenDiagnostics'  => 'CANARY_TOKEN_DIAGNOSTICS',
-        'YorvoLabsCanary.config.tokenAdmin'        => 'CANARY_TOKEN_ADMIN',
-        'YorvoLabsCanary.config.allowedCidrs'      => 'CANARY_ALLOWED_CIDRS',
-        'YorvoLabsCanary.config.queueThreshold'    => 'CANARY_DEPLOY_QUEUE_THRESHOLD',
-        'YorvoLabsCanary.config.failedThreshold'   => 'CANARY_DEPLOY_FAILED_THRESHOLD',
-        'YorvoLabsCanary.config.rateLimitHealth'   => 'CANARY_RATE_LIMIT_HEALTH',
-        'YorvoLabsCanary.config.rateLimitMutation' => 'CANARY_RATE_LIMIT_MUTATION',
+        'YorvoLabsCanary.config.tokenMonitoring'      => 'CANARY_TOKEN_MONITORING',
+        'YorvoLabsCanary.config.tokenCache'           => 'CANARY_TOKEN_CACHE',
+        'YorvoLabsCanary.config.tokenDeploy'          => 'CANARY_TOKEN_DEPLOY',
+        'YorvoLabsCanary.config.tokenDiagnostics'     => 'CANARY_TOKEN_DIAGNOSTICS',
+        'YorvoLabsCanary.config.tokenAdmin'           => 'CANARY_TOKEN_ADMIN',
+        'YorvoLabsCanary.config.allowedCidrs'         => 'CANARY_ALLOWED_CIDRS',
+        'YorvoLabsCanary.config.queueThreshold'       => 'CANARY_DEPLOY_QUEUE_THRESHOLD',
+        'YorvoLabsCanary.config.failedThreshold'      => 'CANARY_DEPLOY_FAILED_THRESHOLD',
+        'YorvoLabsCanary.config.mailFailureThreshold' => 'CANARY_MAIL_FAILURE_THRESHOLD',
+        'YorvoLabsCanary.config.rateLimitHealth'      => 'CANARY_RATE_LIMIT_HEALTH',
+        'YorvoLabsCanary.config.rateLimitMutation'    => 'CANARY_RATE_LIMIT_MUTATION',
     ];
 
     public function __construct(

@@ -168,12 +168,30 @@ The body is not the standard envelope. `Content-Type` is `application/health+jso
 | Field | Meaning |
 |---|---|
 | `status` | `pass`, `warn` or `fail`: the worst status of all checks |
-| `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, plus any [custom health checks](extending/health-checks.md) |
+| `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, `mail_delivery`, plus any [custom health checks](extending/health-checks.md) |
 | `checks[].status` | `pass`, `warn` or `fail` |
 | `checks[].duration_ms` | Time the check took |
 | `checks[].detail` | Extra information; left out when empty |
 | `checks[].error` | Why the check warned or failed; left out when there is none |
 | `meta.duration_ms` | Time all checks took |
+
+**Mail delivery:** `mail_delivery` reports the results of the mails the shop sent. It warns after `CANARY_MAIL_FAILURE_THRESHOLD` failures in a row and never fails, so **the HTTP status stays `200` while the shop cannot send mail**. Monitor the check's status or the metric `canary_health_check_mail_delivery`. See [Configuration](configuration.md#mail-delivery).
+
+```json
+{
+  "name": "mail_delivery",
+  "status": "warn",
+  "duration_ms": 1,
+  "detail": {
+    "last_success_at": "2026-12-24T07:41:12+00:00",
+    "last_failure_at": "2026-12-24T08:03:55+00:00",
+    "failures_since_success": 4,
+    "failure_threshold": 2,
+    "last_error": "TransportException: Process failed with exit code 75: postdrop: Permission denied"
+  },
+  "error": "Mail delivery failed 4 time(s) in a row"
+}
+```
 
 **Kubernetes probes:** an `httpGet` probe cannot send a token from a Secret, and calls the pod over plain HTTP. Use `CANARY_PUBLIC_LIVENESS=true` for the liveness probe and `bin/console canary:health:ready` as an `exec` readiness probe; it runs these checks in-process and exits with `1` on `fail`. See [CI/CD Integration](deployment/ci-cd.md#kubernetes-rolling-deploy-with-health-probes).
 

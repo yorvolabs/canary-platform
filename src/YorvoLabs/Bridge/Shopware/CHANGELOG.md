@@ -6,6 +6,15 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`mail_delivery` health check.** Canary records whether the mails the shop sends are accepted by the mail server, and warns after `CANARY_MAIL_FAILURE_THRESHOLD` failures in a row (default `2`, plugin setting **Failed Mails Threshold**) until the next mail is sent. It appears in `/health/ready`, in the metrics (`canary_health_check_mail_delivery`) and in the admin dashboard. It never fails, so `/health/ready` stays `200`: alert on the metric or the check's status. No recipients, subjects or mail content are stored. See "Mail delivery" in `docs/configuration.md`.
+
+### Changed
+
+- The plugin has its first database migration (table `yorvolabs_canary_mail_state`). Run `bin/console plugin:update YorvoLabsCanary` after updating; until then `mail_delivery` warns that the table is missing. Uninstalling without keeping the plugin's data drops the table.
+- Requires the core package release with `Options::getMailFailureThreshold()`.
+
 ## [1.5.4] — 2026-12-10
 
 ### Summary

@@ -6,6 +6,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CANARY_MAIL_FAILURE_THRESHOLD` (default `2`) and `Options::getMailFailureThreshold()`: failed mails in a row from which the Shopware bridge's `mail_delivery` health check warns. Values that are not a whole number of at least 1 are a configuration error.
+
 ## [1.5.4] — 2026-12-10
 
 ### Summary

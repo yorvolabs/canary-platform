@@ -90,6 +90,19 @@
     </card>
 
     <card>
+        <title>Mail Delivery</title>
+        <title lang="de-DE">Mailversand</title>
+        <name>mail</name>
+
+        <input-field type="int">
+            <name>mailFailureThreshold</name>
+            <label>Failed Mails Threshold</label>
+            <label lang="de-DE">Fehlgeschlagene-Mails-Schwellenwert</label>
+            <helpText>The mail_delivery health check warns after this many failed mails in a row (CANARY_MAIL_FAILURE_THRESHOLD, at least 1, default 2).</helpText>
+        </input-field>
+    </card>
+
+    <card>
         <title>Rate Limits</title>
         <title lang="de-DE">Ratenlimits</title>
         <name>rateLimits</name>

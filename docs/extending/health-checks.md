@@ -141,3 +141,4 @@ Outside Shopware, tag the service the same way in your own container; see [Exten
 | `filesystem` | `var/cache` and `var/log` exist and are writable | `fail` naming the directories that are not |
 | `elasticsearch` | TCP connection to the first host in `SHOPWARE_ES_HOSTS` | `pass` with `not_configured: true` if the variable is empty; `fail` if the connection fails |
 | `message_queue` | Message counts of the Symfony Messenger transports | `fail` if a transport cannot be read; `warn` if pending messages exceed `CANARY_DEPLOY_QUEUE_THRESHOLD` or failed messages exceed `CANARY_DEPLOY_FAILED_THRESHOLD`. See [Configuration](../configuration.md#deploy-thresholds) |
+| `mail_delivery` | Results of the mails the shop sent | `warn` after `CANARY_MAIL_FAILURE_THRESHOLD` failed mails in a row, or if the results cannot be read; never `fail`. `pass` with `no_mail_recorded: true` before the first mail. See [Configuration](../configuration.md#mail-delivery) |

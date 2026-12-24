@@ -25,6 +25,7 @@ After changing an environment variable, run `bin/console cache:clear`. For `CANA
 | `CANARY_RATE_LIMIT_MUTATION` | `rateLimitMutation` | `10` | [Rate limiting](#rate-limiting) |
 | `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | [Deploy thresholds](#deploy-thresholds) |
 | `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | [Deploy thresholds](#deploy-thresholds) |
+| `CANARY_MAIL_FAILURE_THRESHOLD` | `mailFailureThreshold` | `2` | [Mail delivery](#mail-delivery) |
 | `CANARY_ROUTE_PREFIX` | — | `canary` | [Routing](#routing) |
 | `CANARY_FEATURES` | — | _(empty: all groups enabled)_ | [Feature flags](#feature-flags) |
 | `CANARY_PUBLIC_LIVENESS` | — | `false` | [Probes](#probes) |
@@ -130,6 +131,30 @@ The thresholds are used in two places:
 - `GET /health/ready`: the `message_queue` check reports `warn` (not `fail`) when a count is above its threshold.
 
 Use whole numbers. The values are not validated: a value that is not a number counts as `0`.
+
+---
+
+## Mail delivery
+
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `CANARY_MAIL_FAILURE_THRESHOLD` | `mailFailureThreshold` | `2` | Failed mails in a row from which the `mail_delivery` check of `GET /health/ready` reports `warn` |
+
+The value must be a whole number of at least 1; an empty value means the default. Any other value is a configuration error.
+
+Canary records the result of every mail the shop itself sends; it sends none. What counts:
+
+- **Counted:** mails handed to the mail server or `sendmail`, from any mail agent, in the web request or in the queue worker. A mail the server refuses counts as a failure too, also when only the recipient's address is wrong. With `1`, one mistyped address is therefore enough for a warning.
+- **Counted more than once:** a queued mail that fails is retried by the worker, and each attempt counts.
+- **Not counted:** mails while delivery is disabled, mails discarded by `null://null`, and mails that fail before they reach the mail server (template errors, or an invalid mail agent setting).
+
+The result is kept in the database table `yorvolabs_canary_mail_state`: the times of the last success and failure, the number of failures since the last success, and a short error text with addresses and credentials masked. It never holds recipients, subjects or mail content. The plugin's migration creates the table; uninstalling the plugin without keeping its data removes it.
+
+Limits:
+
+- `pass` means that the mail server accepted the mail, not that it reached the inbox.
+- A warning stays until the next mail is sent successfully, so in a quiet shop it can outlast the problem. Likewise, a problem is only noticed when the shop sends mail.
+- `warn` keeps `/health/ready` at `200`. Alert on the metric `canary_health_check_mail_delivery == 2` or on the check's status in the JSON, not on the HTTP status, and **do not send that alert by mail through the same server**.
 
 ---
 

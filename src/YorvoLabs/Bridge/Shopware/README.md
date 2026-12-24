@@ -8,7 +8,7 @@ Shopware 6.6+ plugin for secure, auditable HTTP endpoints for health monitoring,
 
 ## Features
 
-- **Health probes**: liveness and readiness (database, cache, filesystem, Elasticsearch, message queue) for monitors, load balancers and Kubernetes. Optional token-free liveness for probes that cannot send a token, and a `canary:health:ready` console command for `exec` probes.
+- **Health probes**: liveness and readiness (database, cache, filesystem, Elasticsearch, message queue, mail delivery) for monitors, load balancers and Kubernetes. Optional token-free liveness for probes that cannot send a token, and a `canary:health:ready` console command for `exec` probes.
 - **Metrics**: JSON or Prometheus text. Health check status and duration, OPcache, PHP memory, queue counts and business figures (orders, revenue, customers, active carts, newsletter sign-ups, products).
 - **Cache management**: OPcache status and reset, clearing Shopware's object and HTTP caches, and a full cache flush.
 - **Deploy lifecycle**: pre-deploy readiness check (no sales channel in maintenance, queue and failed-message thresholds, custom hooks), post-deploy verification (resets OPcache, clears caches, runs the health checks and custom hooks), maintenance mode per sales channel.
