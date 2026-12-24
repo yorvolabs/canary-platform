@@ -4,7 +4,11 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.8.0] — 2026-12-24
+
+### Summary
+
+You can now choose which health checks may take a shop out of rotation, and the plugin is prepared for Shopware 6.8.
 
 ### Added
 
@@ -12,6 +16,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Requires `yorvolabs/canary` ^1.8.0, which has the new setting.
 - Prepared for Shopware 6.8, which no longer loads XML service files and removes several administration components. The plugin's services are now defined in PHP (same service IDs), and the dashboard uses the new components on Shopware 6.7 and later. Checked on 6.7 with the 6.8 feature flag; 6.8 itself is not released yet. Earlier versions cannot be installed on 6.8.
 - `mailer_transport` fails when the mail agent is `smtp+oauth` and the token URL, client ID, client secret or sender address is missing. Without a sender address Shopware does not log in to the mail server at all.
 
