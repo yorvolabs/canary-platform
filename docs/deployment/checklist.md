@@ -53,6 +53,9 @@ CANARY_DEPLOY_QUEUE_THRESHOLD=100
 CANARY_DEPLOY_FAILED_THRESHOLD=0
 CANARY_MAIL_FAILURE_THRESHOLD=2
 CANARY_SCHEDULED_TASK_OVERDUE_MINUTES=120
+
+# Optional: health checks whose failure is only a warning (default: none)
+CANARY_NON_CRITICAL_CHECKS=elasticsearch
 ```
 
 - [ ] `CANARY_ALLOWED_CIDRS` set, or left empty on purpose

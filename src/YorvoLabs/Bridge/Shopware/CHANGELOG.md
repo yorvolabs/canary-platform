@@ -6,6 +6,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CANARY_NON_CRITICAL_CHECKS` (also a plugin setting): health checks whose failure is only a warning, for example `elasticsearch,message_queue`. `/health/ready` then stays at `200`, `canary:health:ready` exits with `0` and the post-deploy check passes. Empty by default, so nothing changes. The metric of a listed check is `2` instead of `0` when it fails: adjust alerts on `0`. The new configuration check `non_critical_checks` reports unknown names.
+
 ### Changed
 
 - Prepared for Shopware 6.8, which no longer loads XML service files and removes several administration components. The plugin's services are now defined in PHP (same service IDs), and the dashboard uses the new components on Shopware 6.7 and later. Checked on 6.7 with the 6.8 feature flag; 6.8 itself is not released yet. Earlier versions cannot be installed on 6.8.

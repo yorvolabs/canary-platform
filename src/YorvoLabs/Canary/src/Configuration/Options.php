@@ -30,6 +30,7 @@ final class Options
      * @param array<string, non-empty-list<ScopedToken>> $tokens Only configured scopes; absent = not set.
      * @param list<string>               $allowedCidrs
      * @param list<string>               $enabledFeatures
+     * @param list<string>               $nonCriticalChecks
      * @param array<string, int>         $rateLimits        Keyed by rate-limit group name.
      * @param array<string, int>         $deployThresholds  Keyed by threshold name.
      */
@@ -45,6 +46,7 @@ final class Options
         private readonly int $mailFailureThreshold,
         private readonly int $scheduledTaskOverdueMinutes,
         private readonly string $mailTestRecipient,
+        private readonly array $nonCriticalChecks,
     ) {}
 
     /**
@@ -95,6 +97,7 @@ final class Options
             mailFailureThreshold: self::positiveInt($config, 'CANARY_MAIL_FAILURE_THRESHOLD', 2),
             scheduledTaskOverdueMinutes: self::positiveInt($config, 'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES', 120),
             mailTestRecipient: is_string($config['CANARY_MAIL_TEST_RECIPIENT'] ?? null) ? trim($config['CANARY_MAIL_TEST_RECIPIENT']) : '',
+            nonCriticalChecks: self::splitCsvConfig($config, 'CANARY_NON_CRITICAL_CHECKS'),
         );
     }
 
@@ -138,6 +141,7 @@ final class Options
             'CANARY_MAIL_FAILURE_THRESHOLD',
             'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES',
             'CANARY_MAIL_TEST_RECIPIENT',
+            'CANARY_NON_CRITICAL_CHECKS',
             ...array_map(fn(TokenScope $s) => $s->envVar(), TokenScope::cases()),
         ];
 
@@ -260,6 +264,18 @@ final class Options
     public function getMailTestRecipient(): string
     {
         return $this->mailTestRecipient;
+    }
+
+    /**
+     * CANARY_NON_CRITICAL_CHECKS: names of the health checks whose failure is
+     * only a warning, so that it does not fail readiness. Not validated here:
+     * NonCriticalChecksCheck reports unknown names.
+     *
+     * @return list<string>
+     */
+    public function getNonCriticalChecks(): array
+    {
+        return $this->nonCriticalChecks;
     }
 
     /**

@@ -6,6 +6,7 @@ namespace YorvoLabs\Canary\Tests\Unit\Health;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use YorvoLabs\Canary\Configuration\Options;
 use YorvoLabs\Canary\Contract\HealthCheckInterface;
 use YorvoLabs\Canary\Health\HealthCheckResult;
 use YorvoLabs\Canary\Health\HealthCheckRunner;
@@ -93,6 +94,37 @@ final class HealthCheckRunnerTest extends TestCase
         self::assertSame(HealthStatus::FAIL, $broken->status);
         self::assertNotNull($broken->error);
         self::assertStringContainsString('unexpected exception', $broken->error);
+    }
+
+    #[Test]
+    public function a_failing_non_critical_check_is_a_warning(): void
+    {
+        $options = Options::fromArray(['CANARY_NON_CRITICAL_CHECKS' => 'es, broken']);
+        $result  = (new HealthCheckRunner([
+            $this->makeCheck('db', HealthStatus::PASS),
+            $this->makeCheck('es', HealthStatus::FAIL, 'Unreachable'),
+            $this->makeThrowingCheck('broken'),
+        ], $options))->run();
+
+        self::assertSame(HealthStatus::WARN, $result->status);
+        self::assertSame([], $result->results[0]->detail);
+        self::assertSame(HealthStatus::WARN, $result->results[1]->status);
+        self::assertSame('Unreachable', $result->results[1]->error);
+        self::assertSame(['non_critical' => true], $result->results[1]->detail);
+        self::assertSame(HealthStatus::WARN, $result->results[2]->status);
+    }
+
+    #[Test]
+    public function other_checks_still_fail_and_own_warnings_are_not_marked(): void
+    {
+        $options = Options::fromArray(['CANARY_NON_CRITICAL_CHECKS' => 'es']);
+        $result  = (new HealthCheckRunner([
+            $this->makeCheck('db', HealthStatus::FAIL),
+            $this->makeCheck('es', HealthStatus::WARN),
+        ], $options))->run();
+
+        self::assertSame(HealthStatus::FAIL, $result->status);
+        self::assertSame([], $result->results[1]->detail);
     }
 
     #[Test]

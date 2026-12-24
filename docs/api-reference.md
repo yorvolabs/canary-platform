@@ -172,7 +172,7 @@ The body is not the standard envelope. `Content-Type` is `application/health+jso
 | `checks[].name` | Built-in checks: `database`, `cache_adapter`, `filesystem`, `elasticsearch`, `message_queue`, `mail_delivery`, `scheduled_tasks`, plus any [custom health checks](extending/health-checks.md) |
 | `checks[].status` | `pass`, `warn` or `fail` |
 | `checks[].duration_ms` | Time the check took |
-| `checks[].detail` | Extra information; left out when empty |
+| `checks[].detail` | Extra information; left out when empty. `non_critical: true` means that the check failed, but is listed in [`CANARY_NON_CRITICAL_CHECKS`](configuration.md#non-critical-checks) and counts as `warn` |
 | `checks[].error` | Why the check warned or failed; left out when there is none |
 | `meta.duration_ms` | Time all checks took |
 
@@ -633,7 +633,7 @@ Snapshot of the Shopware system config keys in a namespace, plus the built-in co
 }
 ```
 
-`validation[]` has `name`, `pass`, and `message` and `detail` when the check set them. Built-in checks: `app_env`, `queue_transport`, `mailer_transport`, `token_strength`, plus any [custom diagnostic checks](extending/diagnostic-checks.md).
+`validation[]` has `name`, `pass`, and `message` and `detail` when the check set them. Built-in checks: `app_env`, `queue_transport`, `mailer_transport`, `token_strength`, `non_critical_checks`, plus any [custom diagnostic checks](extending/diagnostic-checks.md).
 
 ### `GET /canary/diag/logs`
 

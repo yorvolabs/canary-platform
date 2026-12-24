@@ -243,6 +243,16 @@ final class OptionsTest extends TestCase
         self::assertSame('typo', Options::fromArray(['CANARY_MAIL_TEST_RECIPIENT' => 'typo'])->getMailTestRecipient());
     }
 
+    #[Test]
+    public function it_reads_the_non_critical_checks(): void
+    {
+        self::assertSame([], Options::fromArray([])->getNonCriticalChecks());
+        self::assertSame(
+            ['elasticsearch', 'message_queue'],
+            Options::fromArray(['CANARY_NON_CRITICAL_CHECKS' => ' elasticsearch , message_queue,'])->getNonCriticalChecks(),
+        );
+    }
+
     // ------------------------------------------------------------------
     // Feature flags
     // ------------------------------------------------------------------

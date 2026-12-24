@@ -59,6 +59,7 @@ use YorvoLabs\Canary\Contract\AuditLoggerInterface;
 use YorvoLabs\Canary\Contract\RateLimiterInterface;
 use YorvoLabs\Canary\Deploy\DeployHookRunner;
 use YorvoLabs\Canary\Diagnostics\DiagnosticsRunner;
+use YorvoLabs\Canary\Diagnostics\NonCriticalChecksCheck;
 use YorvoLabs\Canary\Diagnostics\SensitiveValueMasker;
 use YorvoLabs\Canary\Diagnostics\TokenStrengthCheck;
 use YorvoLabs\Canary\Health\HealthCheckRunner;
@@ -119,7 +120,10 @@ return static function (ContainerConfigurator $container): void {
     // ── Health checks — collected via canary.health_check tag ─────────────────
 
     $services->set(HealthCheckRunner::class)
-        ->args([tagged_iterator('canary.health_check')]);
+        ->args([
+            tagged_iterator('canary.health_check'),
+            service(Options::class),
+        ]);
 
     $services->set(DatabaseCheck::class)
         ->args([service(Connection::class)])
@@ -317,6 +321,13 @@ return static function (ContainerConfigurator $container): void {
     // Built-in diagnostic checks
     $services->set(TokenStrengthCheck::class)
         ->args([service(Options::class)])
+        ->tag('canary.diagnostic');
+
+    $services->set(NonCriticalChecksCheck::class)
+        ->args([
+            service(Options::class),
+            service(HealthCheckRunner::class),
+        ])
         ->tag('canary.diagnostic');
 
     $services->set(AppEnvCheck::class)
