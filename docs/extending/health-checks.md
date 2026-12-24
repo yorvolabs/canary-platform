@@ -47,7 +47,7 @@ HealthCheckResult::fail(string $name, int $durationMs, string $error, array $det
 | `warn` | Degraded but usable (slow, nearly full); not a reason to take the instance out of rotation | `200` |
 | `fail` | The dependency is unusable | `503` |
 
-The worst status of all checks is the overall status.
+The worst status of all checks is the overall status. A shop can list checks in [`CANARY_NON_CRITICAL_CHECKS`](../configuration.md#non-critical-checks); a `fail` of a listed check then counts as `warn`.
 
 - `$durationMs` is an `int`. Measure it with `YorvoLabs\Canary\Util\Stopwatch`, as the built-in checks do (`Stopwatch::start()`, then `Stopwatch::elapsedMs($start)`). With `strict_types`, passing a float (such as `(hrtime(true) - $start) / 1_000_000`) is a `TypeError`.
 - `$detail` is an optional key-value map that appears in the response. Do not put credentials or internal addresses in it.

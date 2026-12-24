@@ -29,6 +29,7 @@ After changing an environment variable, run `bin/console cache:clear`. For `CANA
 | `CANARY_MAIL_FAILURE_THRESHOLD` | `mailFailureThreshold` | `2` | [Mail delivery](#mail-delivery) |
 | `CANARY_MAIL_TEST_RECIPIENT` | `mailTestRecipient` | _(not set: no test mails)_ | [Test mail](#test-mail) |
 | `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` | `scheduledTaskOverdueMinutes` | `120` | [Scheduled tasks](#scheduled-tasks) |
+| `CANARY_NON_CRITICAL_CHECKS` | `nonCriticalChecks` | _(empty: every check can fail readiness)_ | [Non-critical checks](#non-critical-checks) |
 | `CANARY_ROUTE_PREFIX` | — | `canary` | [Routing](#routing) |
 | `CANARY_FEATURES` | — | _(empty: all groups enabled)_ | [Feature flags](#feature-flags) |
 | `CANARY_PUBLIC_LIVENESS` | — | `false` | [Probes](#probes) |
@@ -224,6 +225,28 @@ Limits:
 Leading slashes and surrounding spaces are removed (`/ops` is the same as `ops`).
 
 Run `bin/console cache:clear` after changing the prefix. The route table is built from it, and the Shopware plugin also compiles it into the container (so that the storefront's sales-channel lookup skips Canary paths). Until the cache is cleared, requests on the new prefix are answered by the storefront instead of Canary.
+
+---
+
+## Non-critical checks
+
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `CANARY_NON_CRITICAL_CHECKS` | `nonCriticalChecks` | _(empty)_ | Comma-separated names of the health checks whose failure is only a warning |
+
+By default every failed health check makes `GET /health/ready` answer `503`, which takes the shop out of rotation. List the checks your shop can run without:
+
+```dotenv
+CANARY_NON_CRITICAL_CHECKS=elasticsearch,message_queue
+```
+
+A failure of a listed check is reported as `warn`, with its error and `"non_critical": true` in `detail`. This applies everywhere the checks run:
+
+- `GET /health/ready` stays at `200`, and `bin/console canary:health:ready` exits with `0`.
+- The `readiness_check` step of `POST /deploy/post` passes.
+- The metric `canary_health_check_<name>` is `2` (warn) instead of `0` (fail). **An alert on `0` no longer fires for a listed check**; alert on `!= 1` instead.
+
+Names are the check names from the `/health/ready` response, [custom checks](extending/health-checks.md) included, and are case-sensitive. An unknown name has no effect; the `non_critical_checks` configuration check (`GET /diag/config`, admin dashboard) reports it.
 
 ---
 

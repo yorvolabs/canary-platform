@@ -157,7 +157,7 @@ services:
     YorvoLabs\Canary\Auth\RequestGuardSubscriber: ~
 
     YorvoLabs\Canary\Health\HealthCheckRunner:
-        arguments: [!tagged_iterator canary.health_check]
+        arguments: [!tagged_iterator canary.health_check, '@YorvoLabs\Canary\Configuration\Options']
 
     YorvoLabs\Canary\Diagnostics\DiagnosticsRunner:
         arguments: [!tagged_iterator canary.diagnostic]

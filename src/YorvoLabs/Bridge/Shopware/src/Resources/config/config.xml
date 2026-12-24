@@ -130,6 +130,19 @@
     </card>
 
     <card>
+        <title>Readiness</title>
+        <title lang="de-DE">Bereitschaft</title>
+        <name>readiness</name>
+
+        <input-field type="text">
+            <name>nonCriticalChecks</name>
+            <label>Non-critical Health Checks</label>
+            <label lang="de-DE">Nicht kritische Health-Checks</label>
+            <helpText>Comma-separated health checks whose failure is only a warning, for example elasticsearch,message_queue (CANARY_NON_CRITICAL_CHECKS). Leave blank to let every check fail readiness.</helpText>
+        </input-field>
+    </card>
+
+    <card>
         <title>Rate Limits</title>
         <title lang="de-DE">Ratenlimits</title>
         <name>rateLimits</name>

@@ -6,6 +6,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CANARY_NON_CRITICAL_CHECKS` and `Options::getNonCriticalChecks()`: health checks whose failure is only a warning. `HealthCheckRunner` applies it when it gets `Options` as its new, optional second argument.
+- `Diagnostics\NonCriticalChecksCheck` reports unknown names in that setting.
+
 ### Changed
 
 - Allows Symfony 8 as well as 7.4. Shopware 6.8 needs it.

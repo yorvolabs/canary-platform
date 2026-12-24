@@ -73,6 +73,7 @@ final class ShopwareConfigProviderTest extends TestCase
             'CANARY_MAIL_FAILURE_THRESHOLD',
             'CANARY_MAIL_TEST_RECIPIENT',
             'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES',
+            'CANARY_NON_CRITICAL_CHECKS',
             'CANARY_RATE_LIMIT_HEALTH',
             'CANARY_RATE_LIMIT_MUTATION',
         ];
