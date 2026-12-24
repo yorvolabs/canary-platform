@@ -12343,13 +12343,13 @@
             "dist": {
                 "type": "path",
                 "url": "../../Canary",
-                "reference": "ee06b01ede7a8323cf94a00e48a3dc0100cab83d"
+                "reference": "f5ba4e24159630d88fbc57dd8ef3e4d34108eee1"
             },
             "require": {
                 "php": "^8.2",
-                "symfony/event-dispatcher": "^7.4",
-                "symfony/http-foundation": "^7.4",
-                "symfony/http-kernel": "^7.4"
+                "symfony/event-dispatcher": "^7.4 || ^8.0",
+                "symfony/http-foundation": "^7.4 || ^8.0",
+                "symfony/http-kernel": "^7.4 || ^8.0"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.0",

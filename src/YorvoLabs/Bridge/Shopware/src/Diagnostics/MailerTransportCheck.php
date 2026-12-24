@@ -20,6 +20,8 @@ use YorvoLabs\Canary\Diagnostics\DiagnosticsResult;
 final class MailerTransportCheck implements DiagnosticsInterface
 {
     private const AGENTS           = ['local', 'smtp', 'smtp+oauth'];
+    /** Without senderAddress, which Shopware uses as the SMTP user, the login is skipped. */
+    private const OAUTH_SETTINGS   = ['oauthUrl', 'clientId', 'clientSecret', 'senderAddress'];
     private const SENDMAIL_OPTIONS = ['-bs', '-i', '-t'];
     private const NOT_A_TEST       = 'This does not test sending: see the mail_delivery health check';
 
@@ -68,6 +70,11 @@ final class MailerTransportCheck implements DiagnosticsInterface
             }
         } elseif (trim($this->settings->get('host')) === '') {
             return $this->fail('The mailer settings have no SMTP host', $detail);
+        } elseif ($agent === 'smtp+oauth') {
+            $missing = array_filter(self::OAUTH_SETTINGS, fn(string $name): bool => trim($this->settings->get($name)) === '');
+            if ($missing !== []) {
+                return $this->fail('The mailer settings are incomplete for OAuth, missing: ' . implode(', ', $missing), $detail);
+            }
         }
 
         return $this->pass("Mail agent \"{$agent}\" is set in the mailer settings; MAILER_DSN is not used.", $detail);

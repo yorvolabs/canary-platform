@@ -10,7 +10,7 @@ use Shopware\Core\Framework\Plugin\Context\UninstallContext;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
-use Symfony\Component\DependencyInjection\Loader\XmlFileLoader;
+use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use YorvoLabs\Canary\Bridge\Shopware\DependencyInjection\RegisterApiPrefixPass;
 use YorvoLabs\Canary\Bridge\Shopware\Mail\MailStateStore;
@@ -22,7 +22,7 @@ class YorvoLabsCanary extends Plugin
     public function getContainerExtension(): ?ExtensionInterface
     {
         // No DependencyInjection/YorvoLabsCanaryExtension exists; services are loaded
-        // directly in build() via XmlFileLoader. Returning null prevents Symfony's
+        // directly in build() via PhpFileLoader. Returning null prevents Symfony's
         // Bundle convention from trying to auto-discover the class by name.
         return null;
     }
@@ -31,9 +31,9 @@ class YorvoLabsCanary extends Plugin
     {
         parent::build($container);
 
-        $loader = new XmlFileLoader($container, new FileLocator(__DIR__ . '/Resources/config'));
-        $loader->load('services.xml');
-        $loader->load('monolog.xml');
+        $loader = new PhpFileLoader($container, new FileLocator(__DIR__ . '/Resources/config'));
+        $loader->load('services.php');
+        $loader->load('monolog.php');
 
         // Register the canary_audit Monolog handler so MonologAuditLogger writes
         // to var/log/canary_audit.log without any manual monolog.yaml setup.

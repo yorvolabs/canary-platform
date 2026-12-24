@@ -10,7 +10,7 @@
     {% block canary_overview_smart_bar_actions %}
     <template #smart-bar-actions>
         <component :is="buttonComponent" v-bind="ghostButton" size="small" @click="refresh">
-            <span v-text="$tc('yorvoLabsCanary.overview.refresh')"></span>
+            <span v-text="$t('yorvoLabsCanary.overview.refresh')"></span>
         </component>
     </template>
     {% endblock %}
@@ -36,13 +36,13 @@
         <div class="co-container co-container--padded">
 
             {# System Status Hero #}
-            <sw-card position-identifier="canary-hero-status"
-                     :style="{ marginBottom:'24px', overflow:'hidden', border:'1px solid '+heroColors.border, boxShadow:'0 4px 28px '+heroColors.shadow }">
+            <component :is="cardComponent" position-identifier="canary-hero-status"
+                       :style="{ marginBottom:'24px', overflow:'hidden', border:'1px solid '+heroColors.border, boxShadow:'0 4px 28px '+heroColors.shadow }">
 
                 <div class="co-card-bleed">
 
                 <div v-if="loading.readiness" class="co-loader co-loader--xl">
-                    <sw-loader></sw-loader>
+                    <component :is="loaderComponent"></component>
                 </div>
 
                 <div v-else-if="readiness">
@@ -94,10 +94,10 @@
                 <p v-if="errors.readiness" class="co-error-text" v-text="errors.readiness"></p>
 
                 </div>{# end padding-reset wrapper #}
-            </sw-card>
+            </component>
 
             {# Commerce Pulse #}
-            <sw-card position-identifier="canary-metrics" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-metrics" style="margin-bottom:16px; overflow:hidden;">
 
                 <div class="co-card-bleed">
 
@@ -120,7 +120,7 @@
 
                     {# Loading #}
                     <div v-if="loading.metrics" class="co-loader co-loader--lg">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Primary metrics grid #}
@@ -179,10 +179,10 @@
                     <p v-if="errors.metrics" class="co-error-footer" v-text="errors.metrics"></p>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Queue Summary #}
-            <sw-card position-identifier="canary-queue-summary" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-queue-summary" style="margin-bottom:16px; overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -206,7 +206,7 @@
 
                     {# Loading #}
                     <div v-if="loading.metrics && loading.queue" class="co-loader co-loader--md">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Metrics grid #}
@@ -273,10 +273,10 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Config Validation #}
-            <sw-card position-identifier="canary-config-checks" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-config-checks" style="margin-bottom:16px; overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -300,7 +300,7 @@
 
                     {# Loading #}
                     <div v-if="loading.config" class="co-loader co-loader--sm">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Content #}
@@ -357,10 +357,10 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Deploy Hooks #}
-            <sw-card position-identifier="canary-deploy-hooks" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-deploy-hooks" style="margin-bottom:16px; overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -377,7 +377,7 @@
 
                     {# Loading #}
                     <div v-if="loading.deployHooks" class="co-loader co-loader--xs">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Content #}
@@ -404,10 +404,10 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Rate Limiting #}
-            <sw-card position-identifier="canary-rate-limits" style="overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-rate-limits" style="overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -430,7 +430,7 @@
 
                     {# Loading #}
                     <div v-if="loading.rateLimitStats" class="co-loader co-loader--sm">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Content #}
@@ -475,7 +475,7 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
         </div>
         </div>
@@ -485,7 +485,7 @@
         {% block canary_tab_queue %}
         <div v-show="activeTab === 'queue'">
         <div class="co-container co-container--padded">
-            <sw-card position-identifier="canary-queue" style="overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-queue" style="overflow:hidden;">
 
                 <div class="co-card-bleed">
 
@@ -510,7 +510,7 @@
 
                     {# Loading #}
                     <div v-if="loading.queue" class="co-loader co-loader--lg">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Stats + breakdown #}
@@ -587,7 +587,7 @@
                     <p v-if="errors.queue" class="co-error-footer" v-text="errors.queue"></p>
 
                 </div>
-            </sw-card>
+            </component>
         </div>
         </div>
         {% endblock %}
@@ -596,7 +596,7 @@
         {% block canary_tab_plugins %}
         <div v-show="activeTab === 'plugins'">
         <div class="co-container co-container--padded">
-            <sw-card position-identifier="canary-plugins" style="overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-plugins" style="overflow:hidden;">
 
                 <div class="co-card-bleed">
 
@@ -619,7 +619,7 @@
 
                     {# Loading #}
                     <div v-if="loading.plugins" class="co-loader co-loader--lg">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Stats + plugin list #}
@@ -694,7 +694,7 @@
                     <p v-if="errors.plugins" class="co-error-footer" v-text="errors.plugins"></p>
 
                 </div>
-            </sw-card>
+            </component>
         </div>
         </div>
         {% endblock %}
@@ -705,7 +705,7 @@
         <div class="co-container co-container--padded">
 
             {# Application Logs #}
-            <sw-card position-identifier="canary-logs" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-logs" style="margin-bottom:16px; overflow:hidden;">
 
                 <div class="co-card-bleed">
 
@@ -767,7 +767,7 @@
                     <div style="padding:20px 32px 24px;">
 
                         <div v-if="loading.logs" style="display:flex; justify-content:center; padding:40px 0;">
-                            <sw-loader></sw-loader>
+                            <component :is="loaderComponent"></component>
                         </div>
 
                         <div v-else-if="errors.logs" style="padding:16px; border-radius:8px; background:rgba(220,38,38,0.06); border:1px solid rgba(220,38,38,0.2); color:#dc2626; font-size:13px;" v-text="errors.logs"></div>
@@ -815,7 +815,7 @@
 
                 </div>
 
-            </sw-card>
+            </component>
 
         </div>
         </div>
@@ -827,7 +827,7 @@
         <div class="co-container co-container--padded">
 
             {# OPcache #}
-            <sw-card position-identifier="canary-cache-opcache" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-cache-opcache" style="margin-bottom:16px; overflow:hidden;">
 
                 <div class="co-card-bleed">
 
@@ -860,7 +860,7 @@
 
                     {# Loading #}
                     <div v-if="loading.opcache" class="co-loader co-loader--lg">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Metrics grid — OPcache enabled #}
@@ -927,7 +927,7 @@
                         <component :is="buttonComponent" v-bind="dangerButton" size="small"
                                    :isLoading="cacheResetPending"
                                    :disabled="!canOperate"
-                                   v-tooltip="{ message: $tc('yorvoLabsCanary.acl.operatorRequired'), disabled: canOperate }"
+                                   v-tooltip="{ message: $t('yorvoLabsCanary.acl.operatorRequired'), disabled: canOperate }"
                                    @click="resetOpcache">
                             <span>Reset OPcache</span>
                         </component>
@@ -936,10 +936,10 @@
                     <p v-if="errors.opcache" class="co-error-footer" v-text="errors.opcache"></p>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Shopware Cache #}
-            <sw-card position-identifier="canary-cache-shopware" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-cache-shopware" style="margin-bottom:16px; overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -972,16 +972,16 @@
                                     <span>Clear All Caches</span>
                                 </component>
                                 <div v-if="canOperate" class="co-action-panel__hint">No PHP restart required</div>
-                                <div v-else class="co-action-panel__hint" v-text="$tc('yorvoLabsCanary.acl.operatorRequired')"></div>
+                                <div v-else class="co-action-panel__hint" v-text="$t('yorvoLabsCanary.acl.operatorRequired')"></div>
                             </div>
                         </div>
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# Token Generator #}
-            <sw-card position-identifier="canary-token-gen" style="margin-bottom:16px; overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-token-gen" style="margin-bottom:16px; overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Slate header #}
@@ -1039,10 +1039,10 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
             {# External API Endpoints #}
-            <sw-card position-identifier="canary-ext-endpoints" style="overflow:hidden;">
+            <component :is="cardComponent" position-identifier="canary-ext-endpoints" style="overflow:hidden;">
                 <div class="co-card-bleed">
 
                     {# Stone header #}
@@ -1059,7 +1059,7 @@
 
                     {# Loading #}
                     <div v-if="loading.info" class="co-loader co-loader--sm">
-                        <sw-loader></sw-loader>
+                        <component :is="loaderComponent"></component>
                     </div>
 
                     {# Endpoint table #}
@@ -1123,7 +1123,7 @@
                     </div>
 
                 </div>
-            </sw-card>
+            </component>
 
         </div>
         </div>

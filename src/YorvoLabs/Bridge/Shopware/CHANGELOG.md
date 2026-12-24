@@ -4,6 +4,13 @@ All notable changes to this package are documented here.
 This project adheres to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Prepared for Shopware 6.8, which no longer loads XML service files and removes several administration components. The plugin's services are now defined in PHP (same service IDs), and the dashboard uses the new components on Shopware 6.7 and later. Checked on 6.7 with the 6.8 feature flag; 6.8 itself is not released yet. Earlier versions cannot be installed on 6.8.
+- `mailer_transport` fails when the mail agent is `smtp+oauth` and the token URL, client ID, client secret or sender address is missing. Without a sender address Shopware does not log in to the mail server at all.
+
 ## [1.7.0] — 2026-12-24
 
 ### Summary

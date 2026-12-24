@@ -151,22 +151,33 @@ final class ReleaseNotifier implements DeployHookInterface
 
 ## Registering in Shopware
 
-Tag the services with `canary.deploy_hook` in your plugin's `src/Resources/config/services.xml`:
+Tag the services with `canary.deploy_hook` in your plugin's `src/Resources/config/services.php`:
 
-```xml
-<service id="MyPlugin\Canary\PaymentApiPreCheck">
-    <argument type="service" id="http_client"/>
-    <argument>%env(PAYMENT_API_URL)%</argument>
-    <tag name="canary.deploy_hook"/>
-</service>
+```php
+<?php
 
-<service id="MyPlugin\Canary\ReleaseNotifier">
-    <argument type="service" id="http_client"/>
-    <argument>%env(RELEASE_WEBHOOK_URL)%</argument>
-    <argument>%env(APP_VERSION)%</argument>
-    <tag name="canary.deploy_hook"/>
-</service>
+declare(strict_types=1);
+
+use MyPlugin\Canary\PaymentApiPreCheck;
+use MyPlugin\Canary\ReleaseNotifier;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+
+return static function (ContainerConfigurator $container): void {
+    $services = $container->services();
+
+    $services->set(PaymentApiPreCheck::class)
+        ->args([service('http_client'), '%env(PAYMENT_API_URL)%'])
+        ->tag('canary.deploy_hook');
+
+    $services->set(ReleaseNotifier::class)
+        ->args([service('http_client'), '%env(RELEASE_WEBHOOK_URL)%', '%env(APP_VERSION)%'])
+        ->tag('canary.deploy_hook');
+};
 ```
+
+Shopware 6.8 no longer loads `services.xml`; on 6.6 and 6.7 the XML form still works.
 
 The environment variables in this example are your own; set them before you clear the cache. Then run `bin/console cache:clear`. `DeployHookRunner` receives every service with the tag and, per phase, runs the hooks of that phase one after another.
 

@@ -1,6 +1,6 @@
 # YorvoLabs Canary: Documentation
 
-Canary gives a Shopware 6.6+ shop (or any Symfony 7.4 application, through the core library) a set of token-protected HTTP endpoints for health monitoring, cache management and deployment automation. Every request passes an HTTPS check (in production), an IP allowlist, a rate limit and a scoped token check, and is written to an audit log.
+Canary gives a Shopware 6.6+ shop (or any Symfony 7.4 or 8 application, through the core library) a set of token-protected HTTP endpoints for health monitoring, cache management and deployment automation. Every request passes an HTTPS check (in production), an IP allowlist, a rate limit and a scoped token check, and is written to an audit log.
 
 ## Where to start
 

@@ -399,23 +399,31 @@ Component.register('canary-overview', {
             return `${envVar}=${this.generatedToken}`;
         },
 
-        // Shopware 6.7 has mt-button, and its sw-button ignores the variant (and is
-        // removed in 6.8). Shopware 6.6.0 has only sw-button.
-        hasMeteorButton() {
+        // Shopware 6.8 removes sw-button, sw-card and sw-loader. Their mt-* replacements
+        // exist since 6.7 (where sw-button ignores the variant), but not in 6.6.
+        hasMeteorComponents() {
             const [major, minor] = String(Shopware.Context.app.config.version || '').split('.').map(Number);
             return major > 6 || (major === 6 && minor >= 7);
         },
 
         buttonComponent() {
-            return this.hasMeteorButton ? 'mt-button' : 'sw-button';
+            return this.hasMeteorComponents ? 'mt-button' : 'sw-button';
+        },
+
+        cardComponent() {
+            return this.hasMeteorComponents ? 'mt-card' : 'sw-card';
+        },
+
+        loaderComponent() {
+            return this.hasMeteorComponents ? 'mt-loader' : 'sw-loader';
         },
 
         ghostButton() {
-            return this.hasMeteorButton ? { variant: 'primary', ghost: true } : { variant: 'ghost' };
+            return this.hasMeteorComponents ? { variant: 'primary', ghost: true } : { variant: 'ghost' };
         },
 
         dangerButton() {
-            return { variant: this.hasMeteorButton ? 'critical' : 'danger' };
+            return { variant: this.hasMeteorComponents ? 'critical' : 'danger' };
         },
 
         externalEndpoints() {
