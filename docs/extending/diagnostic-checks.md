@@ -75,14 +75,25 @@ final class PaymentApiKeyCheck implements DiagnosticsInterface
 
 ## Registering in Shopware
 
-Tag the service with `canary.diagnostic` in your plugin's `src/Resources/config/services.xml`:
+Tag the service with `canary.diagnostic` in your plugin's `src/Resources/config/services.php`:
 
-```xml
-<service id="MyPlugin\Canary\PaymentApiKeyCheck">
-    <argument>%env(default::PAYMENT_API_KEY)%</argument>
-    <tag name="canary.diagnostic"/>
-</service>
+```php
+<?php
+
+declare(strict_types=1);
+
+use MyPlugin\Canary\PaymentApiKeyCheck;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+
+return static function (ContainerConfigurator $container): void {
+    $container->services()
+        ->set(PaymentApiKeyCheck::class)
+        ->args(['%env(default::PAYMENT_API_KEY)%'])
+        ->tag('canary.diagnostic');
+};
 ```
+
+Shopware 6.8 no longer loads `services.xml`; on 6.6 and 6.7 the XML form still works.
 
 `%env(default::PAYMENT_API_KEY)%` passes `null` when the variable is not set, so the check can report it instead of the container failing. Run `bin/console cache:clear` afterwards. `DiagnosticsRunner` receives every service with the tag and runs them one after another.
 
@@ -115,5 +126,5 @@ If a check throws anyway, the runner records it as failed with the message `Chec
 |---|---|---|
 | `app_env` | The kernel environment is `prod` | Any other environment |
 | `queue_transport` | `MESSENGER_TRANSPORT_DSN` is not set, or is not `sync://` | `MESSENGER_TRANSPORT_DSN` starts with `sync://` (messages are handled during the request) |
-| `mailer_transport` | The mail settings Shopware uses are complete: the mail agent from the admin's mailer settings, or `MAILER_DSN` if no agent is set. `detail` has the `source` (`admin` or `env`) and the `transport`. Does not test sending; see the [`mail_delivery` health check](health-checks.md) | Delivery is disabled (mailer settings or staging mode), the mail agent or its sendmail options are not valid, the SMTP host is missing, or `MAILER_DSN` is used and is empty, not valid or a `null://` transport |
+| `mailer_transport` | The mail settings Shopware uses are complete: the mail agent from the admin's mailer settings, or `MAILER_DSN` if no agent is set. `detail` has the `source` (`admin` or `env`) and the `transport`. Does not test sending; see the [`mail_delivery` health check](health-checks.md) | Delivery is disabled (mailer settings or staging mode), the mail agent or its sendmail options are not valid, the SMTP host is missing, a setting that OAuth login needs is missing (token URL, client ID, client secret or sender address), or `MAILER_DSN` is used and is empty, not valid or a `null://` transport |
 | `token_strength` | Every configured token looks random (core check, `TokenStrengthCheck`) | A token has fewer than 8 distinct characters or repeats an 8-character sequence, e.g. a hand-made or placeholder token. Names the scopes, never the tokens |

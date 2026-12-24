@@ -6,6 +6,7 @@ namespace YorvoLabs\Canary\Bridge\Shopware\Tests\Integration\Mail;
 
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemPoolInterface;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelTestBehaviour;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
@@ -30,6 +31,8 @@ final class TestMailEndpointTest extends TestCase
     private const SETTINGS = [
         'core.mailerSettings.emailAgent', 'core.mailerSettings.host', 'core.mailerSettings.port',
         'core.mailerSettings.encryption', 'core.mailerSettings.username', 'core.mailerSettings.password',
+        'core.mailerSettings.senderAddress', 'core.mailerSettings.clientId', 'core.mailerSettings.clientSecret',
+        'core.mailerSettings.oauthUrl', 'core.mailerSettings.oauthScope',
         'core.mailerSettings.disableDelivery', 'core.basicInformation.email',
         'YorvoLabsCanary.config.mailTestRecipient',
     ];
@@ -97,6 +100,40 @@ final class TestMailEndpointTest extends TestCase
         $this->useSmtp($this->startServer('accept'));
         self::assertSame(200, $this->post()->getStatusCode());
         self::assertSame(0, $this->failures());
+    }
+
+    public function testItSendsWithTheOauthMailAgent(): void
+    {
+        $this->useOauth('good-token');
+        $response = $this->post();
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame('sent', self::data($response)['result']);
+        self::assertSame(0, $this->failures());
+
+        $log = (string) file_get_contents($this->log);
+        self::assertStringContainsString('client_id=mail-client&client_secret=short-secret&scope=mail-scope&grant_type=client_credentials', $log);
+        self::assertStringContainsString('AUTH XOAUTH2 ' . base64_encode("user=login@sender.example\1auth=Bearer good-token\1\1"), $log);
+        self::assertStringContainsString('RCPT TO:<' . self::RECIPIENT . '>', $log);
+    }
+
+    public function testOauthFailuresAreReportedWithoutSecrets(): void
+    {
+        // The token endpoint refuses the client, then the mail server refuses the token.
+        foreach (['error' => 'invalid_client', 'bad-token' => '535'] as $token => $expected) {
+            $this->reset();
+            $this->useOauth($token);
+            $response = $this->post();
+            $body     = (string) $response->getContent();
+
+            self::assertSame(503, $response->getStatusCode(), $body);
+            self::assertSame('failed', self::data($response)['result']);
+            self::assertStringContainsString($expected, self::data($response)['message']);
+            self::assertSame(1, $this->failures());
+            foreach (['short-secret', 'mail-client', 'bad-token', base64_encode('bad-token'), 'sender.example', '11111111-2222'] as $secret) {
+                self::assertStringNotContainsString($secret, $body);
+            }
+        }
     }
 
     public function testInvalidMailerSettingsAreAFailureAndNotAnError500(): void
@@ -215,6 +252,23 @@ final class TestMailEndpointTest extends TestCase
         ]);
     }
 
+    private function useOauth(string $token): void
+    {
+        $this->useSmtp($this->startServer('xoauth2'), [
+            'core.mailerSettings.emailAgent'    => 'smtp+oauth',
+            'core.mailerSettings.senderAddress' => 'login@sender.example',
+            'core.mailerSettings.clientId'      => 'mail-client',
+            'core.mailerSettings.clientSecret'  => 'short-secret',
+            'core.mailerSettings.oauthScope'    => 'mail-scope',
+            'core.mailerSettings.oauthUrl'      => 'http://127.0.0.1:' . $this->startServer($token, 'token-server.php') . '/token',
+        ]);
+
+        // Shopware caches the access token.
+        $cache = $this->getContainer()->get('cache.object');
+        self::assertInstanceOf(CacheItemPoolInterface::class, $cache);
+        $cache->deleteItem('email-token');
+    }
+
     /** @param array<string, mixed> $settings */
     private function configure(array $settings): void
     {
@@ -226,9 +280,9 @@ final class TestMailEndpointTest extends TestCase
         KernelLifecycleManager::ensureKernelShutdown();
     }
 
-    private function startServer(string $mode): int
+    private function startServer(string $mode, string $script = 'smtp-server.php'): int
     {
-        $server = proc_open([\PHP_BINARY, __DIR__ . '/smtp-server.php', $mode, $this->log], [1 => ['pipe', 'w']], $pipes);
+        $server = proc_open([\PHP_BINARY, __DIR__ . '/' . $script, $mode, $this->log], [1 => ['pipe', 'w']], $pipes);
         self::assertIsResource($server);
         $this->servers[] = $server;
 

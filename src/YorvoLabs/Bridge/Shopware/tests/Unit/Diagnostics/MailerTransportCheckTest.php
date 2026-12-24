@@ -20,6 +20,15 @@ final class MailerTransportCheckTest extends TestCase
 
     private const DSN = 'smtp://dsn-user:dsn-pass@dsn-host.example:587';
 
+    private const OAUTH = [
+        'emailAgent'    => 'smtp+oauth',
+        'host'          => 'agent-host.example',
+        'oauthUrl'      => 'https://agent-login.example/token',
+        'clientId'      => 'agent-client',
+        'clientSecret'  => 'agent-secret',
+        'senderAddress' => 'agent@shop.example',
+    ];
+
     /**
      * @param array<string, mixed> $mailer     core.mailerSettings.*
      * @param array<string, mixed> $config     other system config
@@ -85,7 +94,7 @@ final class MailerTransportCheckTest extends TestCase
         yield 'local' => [['emailAgent' => 'local'], 'local'];
         yield 'local with options' => [['emailAgent' => 'local', 'sendMailOptions' => '-t  -i'], 'local'];
         yield 'smtp' => [['emailAgent' => 'smtp', 'host' => 'mail.example'], 'smtp'];
-        yield 'oauth' => [['emailAgent' => 'smtp+oauth', 'host' => 'mail.example'], 'smtp+oauth'];
+        yield 'oauth' => [self::OAUTH, 'smtp+oauth'];
     }
 
     /** @param array<string, mixed> $mailer */
@@ -105,6 +114,11 @@ final class MailerTransportCheckTest extends TestCase
         yield 'unknown agent' => [['emailAgent' => 'pigeon']];
         yield 'invalid sendmail option' => [['emailAgent' => 'local', 'sendMailOptions' => '-t -X/tmp/log']];
         yield 'smtp without host' => [['emailAgent' => 'smtp']];
+        yield 'oauth without host' => [['host' => ''] + self::OAUTH];
+        yield 'oauth without token url' => [['oauthUrl' => ''] + self::OAUTH];
+        yield 'oauth without client id' => [['clientId' => ''] + self::OAUTH];
+        yield 'oauth without client secret' => [['clientSecret' => ''] + self::OAUTH];
+        yield 'oauth without sender address' => [['senderAddress' => ' '] + self::OAUTH];
     }
 
     /** @param array<string, mixed> $mailer */
@@ -113,6 +127,15 @@ final class MailerTransportCheckTest extends TestCase
     public function it_fails_with_an_unusable_admin_agent_although_the_dsn_is_fine(array $mailer): void
     {
         self::assertFalse($this->check(self::DSN, $mailer)->pass);
+    }
+
+    #[Test]
+    public function it_names_the_missing_oauth_settings_but_no_values(): void
+    {
+        $result = $this->check(self::DSN, ['oauthUrl' => '', 'senderAddress' => ''] + self::OAUTH);
+
+        self::assertStringEndsWith('missing: oauthUrl, senderAddress', (string) $result->message);
+        self::assertStringNotContainsString('agent', json_encode($result->toArray(), JSON_THROW_ON_ERROR));
     }
 
     #[Test]
