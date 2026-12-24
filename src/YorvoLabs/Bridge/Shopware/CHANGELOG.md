@@ -17,6 +17,10 @@ After updating, run `bin/console plugin:update YorvoLabsCanary`: this version ad
 - `/diag/env` and `/diag/config` redact values whose name contains `recipient`.
 - If `CANARY_FEATURES` is set, add `mail` to it to use the new endpoint.
 
+### Fixed
+
+- Dashboard buttons looked like plain text on Shopware 6.7.
+
 ## [1.6.0] — 2026-12-24
 
 ### Summary

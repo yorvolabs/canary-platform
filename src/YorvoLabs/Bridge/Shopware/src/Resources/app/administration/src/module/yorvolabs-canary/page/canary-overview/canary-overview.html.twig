@@ -9,9 +9,9 @@
 
     {% block canary_overview_smart_bar_actions %}
     <template #smart-bar-actions>
-        <sw-button variant="ghost" size="small" @click="refresh">
+        <component :is="buttonComponent" v-bind="ghostButton" size="small" @click="refresh">
             <span v-text="$tc('yorvoLabsCanary.overview.refresh')"></span>
-        </sw-button>
+        </component>
     </template>
     {% endblock %}
 
@@ -924,13 +924,13 @@
                                 <span class="co-footer-sub">(<span v-text="opcache.memory.wasted_percent"></span>%)</span>
                             </div>
                         </div>
-                        <sw-button size="small" variant="danger"
+                        <component :is="buttonComponent" v-bind="dangerButton" size="small"
                                    :isLoading="cacheResetPending"
                                    :disabled="!canOperate"
                                    v-tooltip="{ message: $tc('yorvoLabsCanary.acl.operatorRequired'), disabled: canOperate }"
                                    @click="resetOpcache">
                             <span>Reset OPcache</span>
-                        </sw-button>
+                        </component>
                     </div>
 
                     <p v-if="errors.opcache" class="co-error-footer" v-text="errors.opcache"></p>
@@ -965,12 +965,12 @@
                             </div>
                             <div class="co-action-panel">
                                 <div class="co-action-panel__label">Action</div>
-                                <sw-button variant="ghost"
+                                <component :is="buttonComponent" v-bind="ghostButton"
                                            :isLoading="cacheShopwarePending"
                                            :disabled="!canOperate"
                                            @click="clearShopwareCache">
                                     <span>Clear All Caches</span>
-                                </sw-button>
+                                </component>
                                 <div v-if="canOperate" class="co-action-panel__hint">No PHP restart required</div>
                                 <div v-else class="co-action-panel__hint" v-text="$tc('yorvoLabsCanary.acl.operatorRequired')"></div>
                             </div>
@@ -1016,12 +1016,12 @@
                         </div>
 
                         <div style="display:flex; gap:8px; align-items:center; margin-bottom:20px;">
-                            <sw-button variant="ghost" @click="generateToken">
+                            <component :is="buttonComponent" v-bind="ghostButton" @click="generateToken">
                                 <span>Generate Token</span>
-                            </sw-button>
-                            <sw-button v-if="generatedToken" variant="ghost" @click="copyEnvLine">
+                            </component>
+                            <component :is="buttonComponent" v-if="generatedToken" v-bind="ghostButton" @click="copyEnvLine">
                                 <span>Copy .env Line</span>
-                            </sw-button>
+                            </component>
                         </div>
 
                         <template v-if="generatedToken">
