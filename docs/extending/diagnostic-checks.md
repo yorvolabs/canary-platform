@@ -115,5 +115,5 @@ If a check throws anyway, the runner records it as failed with the message `Chec
 |---|---|---|
 | `app_env` | The kernel environment is `prod` | Any other environment |
 | `queue_transport` | `MESSENGER_TRANSPORT_DSN` is not set, or is not `sync://` | `MESSENGER_TRANSPORT_DSN` starts with `sync://` (messages are handled during the request) |
-| `mailer_transport` | `MAILER_DSN` is set | `MAILER_DSN` is empty or `null://null` |
+| `mailer_transport` | The mail settings Shopware uses are complete: the mail agent from the admin's mailer settings, or `MAILER_DSN` if no agent is set. `detail` has the `source` (`admin` or `env`) and the `transport`. Does not test sending; see the [`mail_delivery` health check](health-checks.md) | Delivery is disabled (mailer settings or staging mode), the mail agent or its sendmail options are not valid, the SMTP host is missing, or `MAILER_DSN` is used and is empty, not valid or a `null://` transport |
 | `token_strength` | Every configured token looks random (core check, `TokenStrengthCheck`) | A token has fewer than 8 distinct characters or repeats an 8-character sequence, e.g. a hand-made or placeholder token. Names the scopes, never the tokens |

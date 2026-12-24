@@ -29,6 +29,7 @@ final class ShopwareConfigProvider implements ConfigProviderInterface
         'YorvoLabsCanary.config.queueThreshold'       => 'CANARY_DEPLOY_QUEUE_THRESHOLD',
         'YorvoLabsCanary.config.failedThreshold'      => 'CANARY_DEPLOY_FAILED_THRESHOLD',
         'YorvoLabsCanary.config.mailFailureThreshold' => 'CANARY_MAIL_FAILURE_THRESHOLD',
+        'YorvoLabsCanary.config.scheduledTaskOverdueMinutes' => 'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES',
         'YorvoLabsCanary.config.rateLimitHealth'      => 'CANARY_RATE_LIMIT_HEALTH',
         'YorvoLabsCanary.config.rateLimitMutation'    => 'CANARY_RATE_LIMIT_MUTATION',
     ];

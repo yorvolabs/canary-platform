@@ -103,6 +103,19 @@
     </card>
 
     <card>
+        <title>Scheduled Tasks</title>
+        <title lang="de-DE">Geplante Aufgaben</title>
+        <name>scheduledTasks</name>
+
+        <input-field type="int">
+            <name>scheduledTaskOverdueMinutes</name>
+            <label>Overdue Limit (minutes)</label>
+            <label lang="de-DE">Verspätungsgrenze (Minuten)</label>
+            <helpText>The scheduled_tasks health check warns when a task is later than this (CANARY_SCHEDULED_TASK_OVERDUE_MINUTES, at least 1, default 120).</helpText>
+        </input-field>
+    </card>
+
+    <card>
         <title>Rate Limits</title>
         <title lang="de-DE">Ratenlimits</title>
         <name>rateLimits</name>

@@ -26,6 +26,7 @@ After changing an environment variable, run `bin/console cache:clear`. For `CANA
 | `CANARY_DEPLOY_QUEUE_THRESHOLD` | `queueThreshold` | `100` | [Deploy thresholds](#deploy-thresholds) |
 | `CANARY_DEPLOY_FAILED_THRESHOLD` | `failedThreshold` | `0` | [Deploy thresholds](#deploy-thresholds) |
 | `CANARY_MAIL_FAILURE_THRESHOLD` | `mailFailureThreshold` | `2` | [Mail delivery](#mail-delivery) |
+| `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` | `scheduledTaskOverdueMinutes` | `120` | [Scheduled tasks](#scheduled-tasks) |
 | `CANARY_ROUTE_PREFIX` | — | `canary` | [Routing](#routing) |
 | `CANARY_FEATURES` | — | _(empty: all groups enabled)_ | [Feature flags](#feature-flags) |
 | `CANARY_PUBLIC_LIVENESS` | — | `false` | [Probes](#probes) |
@@ -155,6 +156,28 @@ Limits:
 - `pass` means that the mail server accepted the mail, not that it reached the inbox.
 - A warning stays until the next mail is sent successfully, so in a quiet shop it can outlast the problem. Likewise, a problem is only noticed when the shop sends mail.
 - `warn` keeps `/health/ready` at `200`. Alert on the metric `canary_health_check_mail_delivery == 2` or on the check's status in the JSON, not on the HTTP status, and **do not send that alert by mail through the same server**.
+
+---
+
+## Scheduled tasks
+
+| Env var | Admin key | Default | Description |
+|---|---|---|---|
+| `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` | `scheduledTaskOverdueMinutes` | `120` | Minutes a scheduled task may be late before the `scheduled_tasks` check of `GET /health/ready` reports `warn` |
+
+The value must be a whole number of at least 1; an empty value means the default. Any other value is a configuration error. Set it higher than the interval at which the shop runs `bin/console scheduled-task:run`.
+
+The check warns when:
+
+- **A task is overdue:** its status is `scheduled` or `queued`, and its planned time passed longer ago than the limit. Usually the scheduler (`scheduled-task:run`) or the queue worker (`messenger:consume`) is not running. If only one task is listed, its plugin may be gone: run `bin/console scheduled-task:register`.
+- **A task failed:** its status is `failed`. Shopware does not run such a task again by itself. Fix the cause, then run `bin/console scheduled-task:run-single <name>`, which also puts it back on schedule.
+
+Limits:
+
+- Shopware reschedules most tasks after an error, so an error in a task is usually only visible in the log.
+- Tasks that are `running`, `skipped` or `inactive` are not checked.
+- Shops without a worker, which rely on the admin worker, run tasks only while someone has the administration open. There the check warns after quiet hours.
+- `warn` keeps `/health/ready` at `200`. Alert on the metric `canary_health_check_scheduled_tasks == 2`.
 
 ---
 

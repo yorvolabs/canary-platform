@@ -9,6 +9,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `CANARY_MAIL_FAILURE_THRESHOLD` (default `2`) and `Options::getMailFailureThreshold()`: failed mails in a row from which the Shopware bridge's `mail_delivery` health check warns. Values that are not a whole number of at least 1 are a configuration error.
+- `CANARY_SCHEDULED_TASK_OVERDUE_MINUTES` (default `120`) and `Options::getScheduledTaskOverdueMinutes()`: how late a scheduled task may be before the Shopware bridge's `scheduled_tasks` health check warns. Validated the same way.
 
 ## [1.5.4] — 2026-12-10
 

@@ -9,7 +9,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Cache\CacheItemPoolInterface;
 use Shopware\Core\Checkout\Customer\CustomerCollection;
-use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
@@ -97,10 +96,6 @@ final class CanaryAdminControllerTest extends TestCase
 
         $pluginRepo = $this->emptyPluginRepository();
 
-        /** @var \PHPUnit\Framework\MockObject\MockObject&EntityRepository<OrderCollection> $orderRepo */
-        $orderRepo = $this->createMock(EntityRepository::class);
-        $orderRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
-
         /** @var \PHPUnit\Framework\MockObject\MockObject&EntityRepository<CustomerCollection> $customerRepo */
         $customerRepo = $this->createMock(EntityRepository::class);
         $customerRepo->method('aggregate')->willThrowException(new \RuntimeException('stub'));
@@ -118,7 +113,7 @@ final class CanaryAdminControllerTest extends TestCase
             new QueueController($factory, $conn, $queueStats),
             new PluginsController($factory, $pluginRepo),
             new ReadinessController($runner, $factory),
-            new MetricsController($runner, $factory, new PrometheusFormatter(), $conn, $queueStats, $orderRepo, $customerRepo, $productRepo),
+            new MetricsController($runner, $factory, new PrometheusFormatter(), $conn, $queueStats, $customerRepo, $productRepo),
             new OpcacheController($factory),
             new ShopwareCacheController($factory, $this->createStub(CacheItemPoolInterface::class), null),
         );

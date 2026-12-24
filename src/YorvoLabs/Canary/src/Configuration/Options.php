@@ -43,6 +43,7 @@ final class Options
         private readonly array $deployThresholds,
         private readonly bool $publicLiveness,
         private readonly int $mailFailureThreshold,
+        private readonly int $scheduledTaskOverdueMinutes,
     ) {}
 
     /**
@@ -51,8 +52,9 @@ final class Options
      *
      * @param array<string, mixed> $config
      * @throws RuntimeException if a token value is present but too short, or a
-     *                          rate limit or the mail failure threshold is not a
-     *                          whole number of at least 1
+     *                          rate limit, the mail failure threshold or the
+     *                          scheduled task limit is not a whole number of at
+     *                          least 1
      */
     public static function fromArray(array $config): self
     {
@@ -90,6 +92,7 @@ final class Options
             ],
             publicLiveness: filter_var($config['CANARY_PUBLIC_LIVENESS'] ?? false, FILTER_VALIDATE_BOOLEAN),
             mailFailureThreshold: self::positiveInt($config, 'CANARY_MAIL_FAILURE_THRESHOLD', 2),
+            scheduledTaskOverdueMinutes: self::positiveInt($config, 'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES', 120),
         );
     }
 
@@ -131,6 +134,7 @@ final class Options
             'CANARY_DEPLOY_FAILED_THRESHOLD',
             'CANARY_PUBLIC_LIVENESS',
             'CANARY_MAIL_FAILURE_THRESHOLD',
+            'CANARY_SCHEDULED_TASK_OVERDUE_MINUTES',
             ...array_map(fn(TokenScope $s) => $s->envVar(), TokenScope::cases()),
         ];
 
@@ -234,6 +238,15 @@ final class Options
     public function getMailFailureThreshold(): int
     {
         return $this->mailFailureThreshold;
+    }
+
+    /**
+     * CANARY_SCHEDULED_TASK_OVERDUE_MINUTES: how late a scheduled task may be
+     * before the bridge's scheduled tasks health check warns. At least 1.
+     */
+    public function getScheduledTaskOverdueMinutes(): int
+    {
+        return $this->scheduledTaskOverdueMinutes;
     }
 
     /**

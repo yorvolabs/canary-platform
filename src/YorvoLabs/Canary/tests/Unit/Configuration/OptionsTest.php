@@ -215,6 +215,27 @@ final class OptionsTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // Scheduled task limit
+    // ------------------------------------------------------------------
+
+    #[Test]
+    public function it_reads_the_scheduled_task_limit(): void
+    {
+        self::assertSame(120, Options::fromArray([])->getScheduledTaskOverdueMinutes());
+        self::assertSame(120, Options::fromArray(['CANARY_SCHEDULED_TASK_OVERDUE_MINUTES' => ''])->getScheduledTaskOverdueMinutes());
+        self::assertSame(30, Options::fromArray(['CANARY_SCHEDULED_TASK_OVERDUE_MINUTES' => '30'])->getScheduledTaskOverdueMinutes());
+    }
+
+    #[Test]
+    public function it_rejects_a_scheduled_task_limit_below_one(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('CANARY_SCHEDULED_TASK_OVERDUE_MINUTES');
+
+        Options::fromArray(['CANARY_SCHEDULED_TASK_OVERDUE_MINUTES' => '0']);
+    }
+
+    // ------------------------------------------------------------------
     // Feature flags
     // ------------------------------------------------------------------
 
