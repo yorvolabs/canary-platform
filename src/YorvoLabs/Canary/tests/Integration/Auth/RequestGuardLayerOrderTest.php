@@ -86,7 +86,7 @@ final class RequestGuardLayerOrderTest extends TestCase
         $auditRecords = &$this->auditRecords;
         $auditLogger  = new class ($auditRecords) implements AuditLoggerInterface {
             /** @var list<AuditRecord> */
-            private array $records; // @phpstan-ignore property.onlyWritten
+            private array $records;
             /** @param list<AuditRecord> $records */
             public function __construct(array &$records)
             {

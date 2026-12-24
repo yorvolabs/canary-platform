@@ -8,7 +8,8 @@
   Key differences from phpunit.xml:
   - bootstrap points to Shopware's autoloader so KernelTestBehaviour can boot the kernel
   - testsuites point to the symlinked bridge package inside Shopware's vendor directory
-  - Run via the bridge package's own phpunit binary (not Shopware's vendor)
+  - Run with the core package's phpunit. The bridge's own vendor contains a Shopware
+    whose autoloader loads classes at once, ahead of the tested shop's version
   - CWD must be /var/www/html — enforced by the Makefile targets
 
   APP_ENV is NOT overrideable here: Shopware reads it from $_SERVER (set at PHP

@@ -172,7 +172,7 @@ test-integration: ## Run bridge-shopware integration tests against a running Sho
 	$(SW) sh -c "cd /var/www/html && \
 		rm -rf var/cache/test_* var/canary/rate-limit/* && \
 		APP_ENV=test CANARY_ROUTE_PREFIX=canary \
-		/app/src/YorvoLabs/Bridge/Shopware/vendor/bin/phpunit \
+		/app/src/YorvoLabs/Canary/vendor/bin/phpunit \
 		-c /app/src/YorvoLabs/Bridge/Shopware/phpunit.integration.xml"
 
 test-integration-ratelimit: ## Run rate-limit exhaustion integration test (isolated, CANARY_RATE_LIMIT_HEALTH=1)
@@ -180,7 +180,7 @@ test-integration-ratelimit: ## Run rate-limit exhaustion integration test (isola
 	$(SW) sh -c "cd /var/www/html && \
 		rm -rf var/cache/test_* var/canary/rate-limit/* && \
 		APP_ENV=test CANARY_ROUTE_PREFIX=canary CANARY_RATE_LIMIT_HEALTH=1 CANARY_ALLOWED_CIDRS='' \
-		/app/src/YorvoLabs/Bridge/Shopware/vendor/bin/phpunit \
+		/app/src/YorvoLabs/Canary/vendor/bin/phpunit \
 		-c /app/src/YorvoLabs/Bridge/Shopware/phpunit.integration.xml \
 		--group rate-limit"
 
@@ -189,7 +189,7 @@ test-integration-prod: ## Run production-mode integration test (isolated, APP_EN
 	$(SW) sh -c "cd /var/www/html && \
 		rm -rf var/cache/prod_* var/canary/rate-limit/* && \
 		APP_ENV=prod CANARY_ROUTE_PREFIX=canary CANARY_ALLOWED_CIDRS='' \
-		/app/src/YorvoLabs/Bridge/Shopware/vendor/bin/phpunit \
+		/app/src/YorvoLabs/Canary/vendor/bin/phpunit \
 		-c /app/src/YorvoLabs/Bridge/Shopware/phpunit.integration.xml \
 		--group prod"
 
