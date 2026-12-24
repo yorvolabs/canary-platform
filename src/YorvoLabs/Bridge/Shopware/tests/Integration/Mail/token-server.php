@@ -8,7 +8,8 @@ declare(strict_types=1);
  * error answers like Microsoft Entra ID when the client secret is wrong.
  * The log file gets the body of every request.
  */
-[, $token, $log] = $argv;
+$token  = $argv[1] ?? '';
+$log    = $argv[2] ?? '';
 $server = stream_socket_server('tcp://127.0.0.1:0') ?: exit(1);
 echo substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1), "\n";
 
