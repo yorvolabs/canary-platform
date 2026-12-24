@@ -19,6 +19,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The admin dashboard did not load on Shopware 6.7** unless the shop built its administration itself. The plugin now ships the dashboard files for 6.7 next to those for 6.6.
 - **`shop_revenue_total` added up different currencies.** Order totals are now converted to the shop's default currency with each order's own exchange rate. **The value changes for shops that sell in several currencies.** The admin dashboard shows it in the default currency instead of always EUR.
 - **`shop_newsletter_subscribers` left out double opt-in sign-ups.** Confirmed ones are now counted, at the time of confirmation. The value rises for shops that use double opt-in.
 

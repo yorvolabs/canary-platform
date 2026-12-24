@@ -88,8 +88,16 @@ build-xdebug: ## Build php image with Xdebug enabled
 build-shopware: ## Build Shopware image (honours SHOPWARE_VERSION env var)
 	$(COMPOSE) --profile shopware build shopware
 
-build-admin: ## Build the Shopware Administration JS bundle inside the Docker container
-	$(COMPOSE) --profile shopware exec shopware bin/build-administration.sh
+# Shopware 6.6 loads js/ and css/, 6.7 loads .vite/ and assets/. The plugin ships both, but a
+# build can delete the other version's files, so missing folders are copied back afterwards.
+build-admin: ## Build the admin JS bundle (run it on Shopware 6.6 and on 6.7: the plugin ships both)
+	$(COMPOSE) --profile shopware exec shopware sh -ec '\
+		admin=/app/$(bridge-shopware-path)/src/Resources/public/administration; \
+		prev=$$(mktemp -d); cp -a $$admin/. $$prev; \
+		bin/build-administration.sh; \
+		for d in js css .vite assets; do \
+			if [ ! -e $$admin/$$d ]; then cp -a $$prev/$$d $$admin/; fi; \
+		done'
 	@# The Shopware container runs as root; hand the built assets back to the host user.
 	$(COMPOSE) --profile shopware exec shopware chown -R $(shell id -u):$(shell id -g) /app/$(bridge-shopware-path)/src/Resources/public
 
